@@ -104,6 +104,29 @@ export async function idbPut<T>(store: string, valor: T): Promise<void> {
   await conTx(store, 'readwrite', (st) => esperar(st.put(valor)));
 }
 
+/**
+ * Lee, decide y escribe un registro en UNA sola transacción. `fn` recibe el
+ * valor actual (o `null`) y devuelve el nuevo, `null` para borrarlo o
+ * `undefined` para dejarlo como está.
+ *
+ * Hace falta cuando entre la lectura y la escritura pudo cambiar el registro
+ * (otra pestaña, o la persona corrigiendo una celda mientras se enviaba).
+ */
+export async function idbActualizar<T>(
+  store: string,
+  clave: string,
+  fn: (actual: T | null) => T | null | undefined,
+): Promise<void> {
+  if (!hayIdb()) return;
+  await conTx<void>(store, 'readwrite', async (st) => {
+    const actual = (await esperar<T | undefined>(st.get(clave))) ?? null;
+    const nuevo = fn(actual);
+    if (nuevo === undefined) return;
+    if (nuevo === null) await esperar(st.delete(clave));
+    else await esperar(st.put(nuevo));
+  });
+}
+
 export async function idbGet<T>(store: string, clave: string): Promise<T | null> {
   if (!hayIdb()) return null;
   const v = await conTx(store, 'readonly', (st) => esperar<T | undefined>(st.get(clave)));

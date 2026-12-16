@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui';
 import BarraOffline from '@/components/offline/barra-offline';
@@ -16,6 +16,7 @@ import {
 } from '@/lib/data/pase-lista-cliente';
 import {
   guardarSnapshotDia,
+  leerListaAnterior,
   leerSnapshotDiaConMotivo,
   podarSnapshotsDia,
   type MotivoSinCopia,
@@ -25,9 +26,11 @@ import {
   flush,
   iniciarAutoFlush,
   listarPendientes,
+  reintentarBloqueadas,
   suscribirEstado,
   type EstadoOffline,
 } from '@/lib/offline/cola-asistencia';
+import { usuarioLocal } from '@/lib/offline/usuario-local';
 import { hoyMxMs, partesTz, medianocheMx, sumarDiasCalendario } from '@/lib/data/tz';
 import {
   asignarObraColaborador,
@@ -61,19 +64,30 @@ const FMT_DIA = new Intl.DateTimeFormat('es-MX', {
   month: 'long',
 });
 
-/** Agrupa por cuadrilla vigente. Cuadrillas primero (por nombre), "sin
- *  cuadrilla" al final — mismo orden que el pase de lista del móvil. */
+/** iOS deja la app viva días enteros: "hoy" se vuelve a leer al regresar a ella,
+ *  o lo capturado en la mañana se guardaría con la fecha de ayer. */
+function alVolverALaApp(cb: () => void) {
+  document.addEventListener('visibilitychange', cb);
+  window.addEventListener('focus', cb);
+  return () => {
+    document.removeEventListener('visibilitychange', cb);
+    window.removeEventListener('focus', cb);
+  };
+}
+
+/** Agrupa por cuadrilla vigente. Cuadrillas primero (por su posición manual y
+ *  luego por nombre), "sin cuadrilla" al final — mismo orden que el móvil. */
 function agruparPorCuadrilla(cols: ColaboradorPaseLista[]) {
-  const grupos = new Map<string | null, { nombre: string | null; miembros: ColaboradorPaseLista[] }>();
+  const grupos = new Map<string | null, { nombre: string | null; orden: number; miembros: ColaboradorPaseLista[] }>();
   for (const c of cols) {
     const k = c.cuadrillaId;
-    if (!grupos.has(k)) grupos.set(k, { nombre: c.cuadrillaNombre, miembros: [] });
+    if (!grupos.has(k)) grupos.set(k, { nombre: c.cuadrillaNombre, orden: c.cuadrillaOrden ?? 0, miembros: [] });
     grupos.get(k)!.miembros.push(c);
   }
   return [...grupos.entries()].sort((a, b) => {
     if (a[0] === null) return 1;
     if (b[0] === null) return -1;
-    return (a[1].nombre ?? '').localeCompare(b[1].nombre ?? '');
+    return a[1].orden - b[1].orden || (a[1].nombre ?? '').localeCompare(b[1].nombre ?? '');
   });
 }
 
@@ -100,7 +114,7 @@ export default function PaseLista() {
   // del build) ni con `useEffect` + `setState` (render en cascada). El snapshot
   // del servidor es 0 → pinta "Cargando…" hasta hidratar en el cliente.
   const hoy = useSyncExternalStore(
-    () => () => {},
+    alVolverALaApp,
     () => hoyMxMs(),
     () => 0,
   );
@@ -113,6 +127,13 @@ export default function PaseLista() {
   const [conError, setConError] = useState<Set<string>>(new Set());
   const [estado, setEstado] = useState<EstadoOffline | null>(null);
   const [desdeRespaldo, setDesdeRespaldo] = useState(false);
+  /** Día del que se tomó la lista de gente cuando el día en pantalla no tiene copia. */
+  const [listaDeDia, setListaDeDia] = useState<number | null>(null);
+  const [errorGuardar, setErrorGuardar] = useState(false);
+  const superadasVistas = useRef<number | null>(null);
+  /** Marcas hechas en esta pantalla, para no perderlas de vista si se envían
+   *  mientras una recarga ya venía en camino con los datos de antes. */
+  const marcadas = useRef<{ clave: string; dia: number; valor: number; en: number }[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState<string | null>(null);
@@ -268,6 +289,12 @@ export default function PaseLista() {
     const pararAutoFlush = iniciarAutoFlush();
     const desuscribir = suscribirEstado((e) => {
       setEstado(e);
+      // El servidor conservó un valor más nuevo que el de aquí: se recarga para
+      // no seguir enseñando el que perdió.
+      if (superadasVistas.current !== null && e.superadas > superadasVistas.current) {
+        setRecargar((n) => n + 1);
+      }
+      superadasVistas.current = e.superadas;
       void refrescarPendientes();
     });
     return () => {
@@ -275,6 +302,22 @@ export default function PaseLista() {
       desuscribir();
     };
   }, [refrescarPendientes]);
+
+  // Con la copia en pantalla, al volver la señal (o al volver a la app: en iOS el
+  // evento `online` no siempre llega) se pide lo del servidor sin que nadie
+  // tenga que cerrar y abrir.
+  useEffect(() => {
+    if (!desdeRespaldo) return;
+    const reintentar = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) setRecargar((n) => n + 1);
+    };
+    window.addEventListener('online', reintentar);
+    document.addEventListener('visibilitychange', reintentar);
+    return () => {
+      window.removeEventListener('online', reintentar);
+      document.removeEventListener('visibilitychange', reintentar);
+    };
+  }, [desdeRespaldo]);
 
   // Carga del día: primero la copia local (instantánea y funciona sin señal),
   // luego el servidor si hay red. Ese orden es lo que permite abrir la app en
@@ -287,35 +330,56 @@ export default function PaseLista() {
       setCargando(true);
       setError(null);
 
-      const { datos: copia, motivo } = await leerSnapshotDiaConMotivo(dia);
+      const { datos: copiaDelDia, motivo } = await leerSnapshotDiaConMotivo(dia);
+      // Sin copia de hoy se usa la lista de gente del último día guardado. En
+      // días pasados NO: se verían "sin marcar" días que ya están capturados.
+      const anterior =
+        !copiaDelDia && motivo === 'sin-copia' && dia >= hoy ? await leerListaAnterior(dia) : null;
+      const copia = copiaDelDia ?? anterior?.datos ?? null;
       if (cancelado) return;
+      setListaDeDia(anterior?.deDia ?? null);
       setMotivoSinCopia(copia ? null : (motivo ?? null));
       if (copia) {
         setDatos(copia);
         setFracciones(await conPendientes(copia.fracciones, dia));
         setDesdeRespaldo(true);
         setCargando(false);
+      } else {
+        // Fuera la lista del día anterior: marcar sobre ella guardaría en este
+        // día lo que se está viendo de otro.
+        setDatos(null);
+        setFracciones({});
       }
 
       try {
+        // Sin señal no se intenta: con el token vencido tarda 30 s en rendirse.
+        if (!navigator.onLine) throw new Error('Sin conexión.');
+        const inicio = Date.now();
+        const alEmpezar = await conPendientes({}, dia);
         const frescos = await cargarPaseLista(dia);
+        Object.assign(frescos.fracciones, alEmpezar);
+        for (const m of marcadas.current) {
+          if (m.dia === dia && m.en >= inicio) frescos.fracciones[m.clave] = m.valor;
+        }
         if (cancelado) return;
         setDatos(frescos);
         // Lo encolado gana sobre lo que traiga el servidor: son marcas que aún
         // no llegaron allá.
         setFracciones(await conPendientes(frescos.fracciones, dia));
         setDesdeRespaldo(false);
+        setListaDeDia(null);
         setError(null);
         await guardarSnapshotDia(frescos);
         void podarSnapshotsDia();
-      } catch (e) {
+      } catch {
+        // "Inicia sesión" solo si de verdad ya no hay sesión guardada. Sin señal
+        // y con el token vencido también falla la carga, y ahí no se puede entrar.
+        const sinSesion = (await usuarioLocal()) === null;
         if (cancelado) return;
-        if (!copia) {
-          setError(
-            e instanceof Error && /sesi[oó]n|JWT|auth/i.test(e.message)
-              ? 'sesion'
-              : 'No se pudo cargar el pase de lista y no hay copia guardada en este dispositivo.',
-          );
+        if (sinSesion) setError('sesion');
+        // Sin señal no es un error: abajo se explica por qué no hay copia.
+        else if (!copia && navigator.onLine) {
+          setError('No se pudo cargar el pase de lista y no hay copia guardada en este dispositivo.');
         }
       } finally {
         if (!cancelado) setCargando(false);
@@ -325,24 +389,36 @@ export default function PaseLista() {
     return () => {
       cancelado = true;
     };
-  }, [dia, recargar]);
+  }, [dia, hoy, recargar]);
 
   async function marcar(obraId: string, colaboradorId: string, valor: number) {
     if (dia === null || !datos) return;
     const k = claveFraccion(obraId, colaboradorId);
-    if ((fracciones[k] ?? 0) === valor) return;
+    const previo = fracciones[k] ?? 0;
+    if (previo === valor) return;
 
     setFracciones((p) => ({ ...p, [k]: valor }));
     setPendientes((p) => new Set(p).add(k));
 
-    await encolarMarca({
-      obraId,
-      colaboradorId,
-      fecha: dia,
-      fraccion: valor,
-      empresaId: datos.empresaId,
-      updatedAt: selloDeCaptura(),
-    });
+    const en = selloDeCaptura();
+    try {
+      await encolarMarca({
+        obraId,
+        colaboradorId,
+        fecha: dia,
+        fraccion: valor,
+        empresaId: datos.empresaId,
+        updatedAt: en,
+      });
+      marcadas.current.push({ clave: k, dia, valor, en });
+      setErrorGuardar(false);
+    } catch {
+      // No quedó guardada en ningún lado: se deshace lo pintado.
+      setFracciones((p) => ({ ...p, [k]: previo }));
+      void refrescarPendientes();
+      setErrorGuardar(true);
+      return;
+    }
     void flush();
   }
 
@@ -411,12 +487,20 @@ export default function PaseLista() {
         </Button>
       </div>
 
-      {estado && <BarraOffline estado={estado} onReintentar={() => void flush()} />}
+      {estado && <BarraOffline estado={estado} onReintentar={() => void reintentarBloqueadas()} />}
 
       {desdeRespaldo && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          Mostrando la copia guardada en este dispositivo. Lo que marques se envía al
-          recuperar la señal.
+          {listaDeDia !== null
+            ? `Lista de gente del ${FMT_DIA.format(new Date(listaDeDia))}. Si alguien ya marcó este día en otro teléfono, se verá al recuperar la señal. Lo que marques se guarda aquí y se envía después.`
+            : 'Mostrando la copia guardada en este dispositivo. Lo que marques se envía al recuperar la señal.'}
+        </p>
+      )}
+
+      {errorGuardar && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          La última marca no se guardó: este dispositivo no dejó escribir. Libera espacio o sal
+          del modo privado y vuelve a marcarla.
         </p>
       )}
 
@@ -549,7 +633,7 @@ export default function PaseLista() {
                     value={nuevoNombre}
                     onChange={(e) => setNuevoNombre(e.target.value)}
                     placeholder="Nombre de alguien nuevo"
-                    className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
+                    className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-base text-neutral-900"
                   />
                   <Button
                     size="sm"
@@ -568,7 +652,7 @@ export default function PaseLista() {
                     value={filtroEquipo}
                     onChange={(e) => setFiltroEquipo(e.target.value)}
                     placeholder="…o busca a alguien del equipo"
-                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900"
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-base text-neutral-900"
                   />
                   <ul className="mt-2 max-h-56 divide-y divide-neutral-200 overflow-y-auto rounded-lg border border-neutral-200 bg-white">
                     {extras.equipo
@@ -720,7 +804,7 @@ export default function PaseLista() {
                                       value={obraDestino}
                                       onChange={(e) => setObraDestino(e.target.value)}
                                       disabled={movPend}
-                                      className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-900"
+                                      className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-2 py-1.5 text-base text-neutral-900"
                                     >
                                       <option value="">Mover a…</option>
                                       {obras

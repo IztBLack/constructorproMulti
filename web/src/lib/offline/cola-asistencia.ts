@@ -18,8 +18,7 @@ import { createClient } from '@/lib/supabase/client';
 import {
   STORE_COLA,
   hayIdb,
-  idbDelete,
-  idbDeleteMuchos,
+  idbActualizar,
   idbGetAll,
   idbPut,
 } from './idb';
@@ -42,6 +41,13 @@ export interface EstadoOffline {
   enviando: boolean;
   enLinea: boolean;
   ultimoError?: string;
+  /**
+   * Marcas que NO se subieron porque el servidor ya tenía una corrección más
+   * reciente de esa misma celda. Acumulado desde que se abrió la pantalla: la
+   * vista lo usa para recargar y avisar, en vez de seguir mostrando el valor
+   * que perdió.
+   */
+  superadas: number;
 }
 
 // ── Tipo interno persistido ───────────────────────────────────────────────
@@ -86,6 +92,7 @@ let _estado: EstadoOffline = {
   pendientes: 0,
   enviando: false,
   enLinea: typeof navigator === 'undefined' ? true : navigator.onLine,
+  superadas: 0,
 };
 
 function emitir(parcial: Partial<EstadoOffline>) {
@@ -125,7 +132,9 @@ export function suscribirEstado(cb: (e: EstadoOffline) => void): () => void {
 
 /**
  * Encola —o reemplaza— la marca de esa celda. Resuelve apenas persiste en
- * IndexedDB, sin esperar a la red.
+ * IndexedDB, sin esperar a la red. **Lanza** si no se pudo persistir (modo
+ * privado, cuota llena): quien llama tiene que deshacer lo que pintó, porque esa
+ * marca no quedó guardada en ningún lado.
  *
  * La cola se indexa por la **clave natural** `(obraId, colaboradorId, fecha)`,
  * no por un UUID. Consecuencia buscada: re-marcar la misma celda **reemplaza**
@@ -142,7 +151,7 @@ export function suscribirEstado(cb: (e: EstadoOffline) => void): () => void {
 export async function encolarMarca(
   m: Omit<MarcaPendiente, 'intentos' | 'ultimoError'>,
 ): Promise<void> {
-  if (!hayIdb()) return;
+  if (!hayIdb()) throw new Error('Este navegador no permite guardar datos en el dispositivo.');
   const reg: RegistroCola = {
     clave: clave(m.obraId, m.colaboradorId, m.fecha),
     obraId: m.obraId,
@@ -189,6 +198,12 @@ function clasificar(e: unknown): { tipo: TipoError; mensaje: string } {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return { tipo: 'transitorio', mensaje };
   }
+  // Sesión vencida que aún no termina de refrescarse: lo normal al reconectar
+  // después de horas sin señal. Contarla como permanente bloqueaba marcas buenas
+  // a los pocos segundos de recuperar la red.
+  if (status === 401 || /^PGRST30[1-3]$/.test(code)) return { tipo: 'transitorio', mensaje };
+  // postgrest-js no lanza cuando `fetch` falla: devuelve status 0.
+  if (status === 0) return { tipo: 'transitorio', mensaje };
   // Fallo de transporte: `fetch` lanza TypeError, sin código de Postgres.
   if (
     !code &&
@@ -210,7 +225,7 @@ function clasificar(e: unknown): { tipo: TipoError; mensaje: string } {
   if (/^08|^40001$|^40P01$|^57014$/.test(code)) return { tipo: 'transitorio', mensaje };
 
   // Todo lo demás (42501 RLS, 23503 FK, 23514 check, 22P02 dato inválido,
-  // PGRST301 JWT expirado sin refrescar…) es permanente para esta marca.
+  // …) es permanente para esta marca.
   return { tipo: 'permanente', mensaje };
 }
 
@@ -219,19 +234,19 @@ function clasificar(e: unknown): { tipo: TipoError; mensaje: string } {
 let _empresaCache: { userId: string; empresaId: string } | null = null;
 
 /**
- * Empresa del usuario autenticado AHORA MISMO en este navegador.
- * Devuelve `null` si no hay sesión (o no se pudo consultar): en ese caso el
- * flush se pospone, nunca descarta.
+ * Empresa del usuario autenticado AHORA MISMO en este navegador, o por qué no se
+ * pudo saber. En ambos casos el flush se pospone y nunca descarta, pero el aviso
+ * cambia: a quien solo le falló la red no hay que mandarlo a iniciar sesión.
  */
-async function empresaDeLaSesion(): Promise<string | null> {
+async function empresaDeLaSesion(): Promise<{ empresaId: string } | { motivo: 'sin-sesion' | 'red' }> {
   const supabase = createClient();
-  const { data } = await supabase.auth.getUser();
+  const { data, error: errAuth } = await supabase.auth.getUser();
   const user = data?.user;
   if (!user) {
     _empresaCache = null;
-    return null;
+    return { motivo: errAuth?.name === 'AuthRetryableFetchError' ? 'red' : 'sin-sesion' };
   }
-  if (_empresaCache?.userId === user.id) return _empresaCache.empresaId;
+  if (_empresaCache?.userId === user.id) return { empresaId: _empresaCache.empresaId };
 
   const { data: mem, error } = await supabase
     .from('usuarios_empresa')
@@ -239,65 +254,90 @@ async function empresaDeLaSesion(): Promise<string | null> {
     .eq('user_id', user.id)
     .limit(1)
     .maybeSingle();
-  if (error || !mem) return null;
+  if (error) return { motivo: 'red' };
+  if (!mem) return { motivo: 'sin-sesion' };
 
   const empresaId = mem.empresa_id as string;
   _empresaCache = { userId: user.id, empresaId };
-  return empresaId;
+  return { empresaId };
 }
 
 // ── Envío de una marca ────────────────────────────────────────────────────
 
-async function enviarMarca(reg: RegistroCola): Promise<void> {
+/** Error de PostgREST con su `status`, que `clasificar` necesita y el error no trae. */
+function conStatus(error: { message: string; code?: string }, status: number) {
+  return { message: error.message, code: error.code, status };
+}
+
+/**
+ * Sube una marca. Devuelve `'superada'` si el servidor ya tenía una versión más
+ * reciente de esa celda: ahí gana la del servidor y no se escribe nada.
+ *
+ * Dos reglas que no se pueden relajar:
+ *
+ * 1. **El `id` de una fila existente nunca cambia.** La app móvil hace pull por
+ *    `server_updated_at` e `INSERT OR REPLACE` por PK: con otro `id` le quedarían
+ *    DOS filas locales de la misma (colaborador, obra, fecha) y su push
+ *    reventaría `uq_asist` — el error de producción del 2026-07-09. Por eso es
+ *    UPDATE o INSERT, y no un upsert: `ON CONFLICT DO UPDATE` reescribe todas las
+ *    columnas enviadas, incluida la PK, si otro dispositivo creó la fila entre
+ *    la consulta y la escritura.
+ * 2. **Last-write-wins de verdad.** Sellar `updated_at` al capturar no basta si
+ *    el servidor lo acepta a ciegas: una marca de las 8:00 subida a las 18:00
+ *    pisaba la corrección de las 14:00. La condición va DENTRO del UPDATE, así
+ *    que no hay ventana entre comparar y escribir.
+ */
+async function enviarMarca(reg: RegistroCola): Promise<'enviada' | 'superada'> {
   const supabase = createClient();
 
-  // Buscamos el `id` existente de la celda ANTES del upsert. Motivo: PostgREST
-  // implementa el upsert como `ON CONFLICT … DO UPDATE SET <todas las columnas
-  // enviadas>`, así que mandar un `id` nuevo sobre una fila existente le
-  // cambiaría la llave primaria. La app móvil hace pull por
-  // `server_updated_at` e `INSERT OR REPLACE` por PK: un cambio de `id` le
-  // dejaría DOS filas locales para el mismo (colaborador, obra, fecha) y al
-  // hacer push reventaría `uq_asist` — exactamente el error de producción del
-  // 2026-07-09. Reusando el `id` que ya existe, eso no puede pasar.
-  const { data: existente, error: errSel } = await supabase
-    .from('asistencias')
-    .select('id')
-    .eq('obra_id', reg.obraId)
-    .eq('colaborador_id', reg.colaboradorId)
-    .eq('fecha', reg.fecha)
-    .maybeSingle();
-  if (errSel) throw errSel;
-
-  const id = (existente?.id as string | undefined) ?? crypto.randomUUID();
-
-  // `upsert` sobre la restricción única natural, NO el `select`+`insert` de la
-  // Server Action. Con `select`+`insert` dos dispositivos pueden generar UUIDs
-  // distintos para la misma celda y chocar con
-  // `duplicate key value violates unique constraint "uq_asist"` (producción,
-  // 2026-07-09). Con `onConflict` sobre `uq_asist` la colisión se resuelve como
-  // UPDATE en el servidor y ese error es imposible.
-  //
-  // `deleted_at: null` reactiva filas borradas en suave, igual que la Server
-  // Action actual. `cuadrilla_id` se omite a propósito: no enviarlo hace que el
-  // UPDATE lo deje intacto (si se enviara null, borraría la cuadrilla asignada).
-  const payload: Record<string, unknown> = {
-    id,
-    empresa_id: reg.empresaId,
-    colaborador_id: reg.colaboradorId,
-    obra_id: reg.obraId,
-    fecha: reg.fecha,
-    fraccion: reg.fraccion,
-    deleted_at: null,
-    updated_at: reg.updatedAt, // sello de CAPTURA, no de envío
+  const buscar = async () => {
+    const { data, error, status } = await supabase
+      .from('asistencias')
+      .select('id, updated_at')
+      .eq('obra_id', reg.obraId)
+      .eq('colaborador_id', reg.colaboradorId)
+      .eq('fecha', reg.fecha)
+      .maybeSingle();
+    if (error) throw conStatus(error, status);
+    return data as { id: string; updated_at: number | null } | null;
   };
-  // `created_at` sólo en filas nuevas: incluirlo siempre lo pisaría en cada
-  // re-marca (el UPDATE del upsert asigna todas las columnas enviadas).
-  if (!existente) payload.created_at = reg.updatedAt;
 
-  const { error } = await supabase
+  let existente = await buscar();
+
+  if (!existente) {
+    const { error, status } = await supabase.from('asistencias').insert({
+      id: crypto.randomUUID(),
+      empresa_id: reg.empresaId,
+      colaborador_id: reg.colaboradorId,
+      obra_id: reg.obraId,
+      fecha: reg.fecha,
+      fraccion: reg.fraccion,
+      created_at: reg.updatedAt,
+      updated_at: reg.updatedAt, // sello de CAPTURA, no de envío
+    });
+    if (!error) return 'enviada';
+    // 23505: otro dispositivo creó la celda justo ahora. Se resuelve como UPDATE.
+    if (error.code !== '23505') throw conStatus(error, status);
+    existente = await buscar();
+    if (!existente) throw conStatus(error, status);
+  }
+
+  // `deleted_at: null` reactiva una fila borrada en suave antes de esta captura.
+  // `cuadrilla_id` y `created_at` no se envían: así el UPDATE los deja intactos.
+  const { data: escritas, error, status } = await supabase
     .from('asistencias')
-    .upsert(payload, { onConflict: 'colaborador_id,obra_id,fecha' });
-  if (error) throw error;
+    .update({ fraccion: reg.fraccion, deleted_at: null, updated_at: reg.updatedAt })
+    .eq('id', existente.id)
+    .lte('updated_at', reg.updatedAt)
+    .select('id');
+  if (error) throw conStatus(error, status);
+  if (escritas && escritas.length > 0) return 'enviada';
+
+  // Cero filas: o el servidor tiene algo más nuevo, o la RLS no dejó escribir
+  // (un UPDATE filtrado por RLS no da error). Lo segundo hay que reportarlo.
+  const ahora = await buscar();
+  if (ahora && Number(ahora.updated_at ?? 0) > reg.updatedAt) return 'superada';
+  throw { message: 'No tienes permiso para guardar asistencia en esta obra.', code: '42501' };
 }
 
 // ── Flush ─────────────────────────────────────────────────────────────────
@@ -356,22 +396,23 @@ async function flushUnaPasada(): Promise<{ enviadas: number; fallidas: number }>
 
   emitir({ enviando: true, pendientes: todas.length });
   try {
-    const empresaSesion = await empresaDeLaSesion();
-    if (!empresaSesion) {
+    const sesion = await empresaDeLaSesion();
+    if ('motivo' in sesion) {
       // Sin sesión no se puede escribir (RLS) ni verificar el tenant. NO se
-      // descarta nada: se espera a que el usuario vuelva a entrar.
-      emitir({ ultimoError: 'Sin sesión activa: la asistencia sigue pendiente de subir.' });
+      // descarta nada: se espera a que vuelva la red o a que el usuario entre.
+      if (sesion.motivo === 'sin-sesion') {
+        emitir({ ultimoError: 'Tu sesión se cerró. Inicia sesión para enviar la asistencia' });
+      }
       return { enviadas: 0, fallidas: todas.length };
     }
+    const empresaSesion = sesion.empresaId;
 
     // GUARDA MULTI-TENANT: otro usuario pudo iniciar sesión en este mismo
     // dispositivo (tablet compartida de obra). Subir marcas encoladas por el
     // usuario anterior bajo la sesión del actual las escribiría en la empresa
-    // equivocada, o las rechazaría RLS. Se descartan.
-    const ajenas = todas.filter((r) => r.empresaId !== empresaSesion);
-    if (ajenas.length > 0) {
-      await idbDeleteMuchos(STORE_COLA, ajenas.map((r) => r.clave));
-    }
+    // equivocada, o las rechazaría RLS. No se envían, pero tampoco se borran: son
+    // jornadas que nadie más tiene y salen solas cuando vuelva a entrar su dueño.
+    const ajenas = todas.filter((r) => r.empresaId !== empresaSesion).length;
 
     const propias = todas
       .filter((r) => r.empresaId === empresaSesion)
@@ -383,12 +424,24 @@ async function flushUnaPasada(): Promise<{ enviadas: number; fallidas: number }>
 
     let enviadas = 0;
     let fallidas = 0;
+    let superadas = 0;
     let ultimoError: string | undefined;
 
     for (const reg of propias) {
+      // ¿Sigue siendo la MISMA captura? Mientras se enviaba, la persona pudo
+      // corregir la celda, y la corrección comparte clave con ésta. Borrar o
+      // reescribir a ciegas la perdería: la pantalla mostraría ½ y el servidor 1.
+      const esLaMisma = (r: RegistroCola | null): r is RegistroCola =>
+        r !== null && r.updatedAt === reg.updatedAt && r.fraccion === reg.fraccion;
       try {
-        await enviarMarca(reg);
-        await idbDelete(STORE_COLA, reg.clave);
+        if ((await enviarMarca(reg)) === 'superada') superadas++;
+        let corregida = false;
+        await idbActualizar<RegistroCola>(STORE_COLA, reg.clave, (r) => {
+          if (esLaMisma(r)) return null;
+          corregida = r !== null;
+          return undefined;
+        });
+        if (corregida) _rerun = true; // la corrección sale en la pasada siguiente
         enviadas++;
       } catch (e) {
         const { tipo, mensaje } = clasificar(e);
@@ -396,12 +449,9 @@ async function flushUnaPasada(): Promise<{ enviadas: number; fallidas: number }>
         ultimoError = mensaje;
         const intentos = reg.intentos + 1;
         const bloqueada = tipo === 'permanente' && intentos >= MAX_INTENTOS_PERMANENTE;
-        await idbPut<RegistroCola>(STORE_COLA, {
-          ...reg,
-          intentos,
-          ultimoError: mensaje,
-          bloqueada,
-        });
+        await idbActualizar<RegistroCola>(STORE_COLA, reg.clave, (r) =>
+          esLaMisma(r) ? { ...r, intentos, ultimoError: mensaje, bloqueada } : undefined,
+        );
         if (tipo === 'transitorio') {
           // Se cayó la red a media pasada: no tiene caso seguir golpeando el
           // servidor con las demás marcas. Se corta y se reintenta con backoff.
@@ -413,7 +463,12 @@ async function flushUnaPasada(): Promise<{ enviadas: number; fallidas: number }>
 
     await refrescarConteo();
     if (ultimoError) emitir({ ultimoError });
-    else if (enviadas > 0) emitir({ ultimoError: undefined });
+    else if (ajenas > 0) {
+      emitir({
+        ultimoError: `${ajenas} marca(s) se capturaron con la cuenta de otra empresa. Entra con esa cuenta para enviarlas`,
+      });
+    }
+    if (superadas > 0) emitir({ superadas: _estado.superadas + superadas });
     return { enviadas, fallidas };
   } finally {
     emitir({ enviando: false });
@@ -452,7 +507,9 @@ export function iniciarAutoFlush(): () => void {
 
   const correr = async () => {
     if (!vivo) return;
-    const { enviadas, fallidas } = await flush();
+    // Si IndexedDB falla a media pasada se trata como un envío fallido: sin esto,
+    // la excepción cortaba la cadena de reintentos hasta volver a abrir la app.
+    const { enviadas, fallidas } = await flush().catch(() => ({ enviadas: 0, fallidas: 1 }));
     if (!vivo) return;
     if (fallidas > 0) {
       fallosSeguidos++;
@@ -498,16 +555,16 @@ export function iniciarAutoFlush(): () => void {
 }
 
 /**
- * Desbloquea las marcas que se dieron por perdidas por un error permanente y
- * fuerza un nuevo intento. Pensado para un botón "Reintentar" en la UI cuando
- * el usuario ya corrigió la causa (p. ej. le dieron permisos sobre la obra).
+ * Desbloquea las marcas detenidas por un error permanente y fuerza un nuevo
+ * intento. Es lo que hace el botón "Reintentar": `flush()` a secas las salta.
  */
 export async function reintentarBloqueadas(): Promise<{ enviadas: number; fallidas: number }> {
   const todas = await idbGetAll<RegistroCola>(STORE_COLA);
   for (const r of todas) {
-    if (r.bloqueada) {
-      await idbPut<RegistroCola>(STORE_COLA, { ...r, bloqueada: false, intentos: 0 });
-    }
+    if (!r.bloqueada) continue;
+    await idbActualizar<RegistroCola>(STORE_COLA, r.clave, (actual) =>
+      actual?.bloqueada ? { ...actual, bloqueada: false, intentos: 0 } : undefined,
+    );
   }
   await refrescarConteo();
   return flush();

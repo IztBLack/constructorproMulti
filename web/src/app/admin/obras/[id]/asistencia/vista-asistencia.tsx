@@ -9,6 +9,7 @@ import {
   flush,
   iniciarAutoFlush,
   listarPendientes,
+  reintentarBloqueadas,
   suscribirEstado,
   type EstadoOffline,
 } from '@/lib/offline/cola-asistencia';
@@ -68,6 +69,7 @@ export default function VistaAsistencia({
   const [conError, setConError] = useState<Set<string>>(new Set());
   const [estado, setEstado] = useState<EstadoOffline | null>(null);
   const [desdeRespaldo, setDesdeRespaldo] = useState(false);
+  const [errorGuardar, setErrorGuardar] = useState(false);
   const [modoManual, setModoManual] = useState<Modo | null>(null);
 
   // Si hoy cae dentro de la semana mostrada, se abre en hoy; si no (semana
@@ -144,16 +146,25 @@ export default function VistaAsistencia({
     setFracciones((p) => ({ ...p, [key]: valor }));
     setPendientes((p) => new Set(p).add(key));
 
-    await encolarMarca({
-      obraId,
-      colaboradorId,
-      fecha: ms,
-      fraccion: valor,
-      empresaId,
-      // Sello de CAPTURA. Es lo que decide el last-write-wins contra la app
-      // móvil; sellar al enviar corrompería el orden real de los hechos.
-      updatedAt: Date.now(),
-    });
+    try {
+      await encolarMarca({
+        obraId,
+        colaboradorId,
+        fecha: ms,
+        fraccion: valor,
+        empresaId,
+        // Sello de CAPTURA. Es lo que decide el last-write-wins contra la app
+        // móvil; sellar al enviar corrompería el orden real de los hechos.
+        updatedAt: Date.now(),
+      });
+      setErrorGuardar(false);
+    } catch {
+      // No quedó guardada en ningún lado: se deshace lo pintado.
+      setFracciones((p) => ({ ...p, [key]: previo }));
+      void refrescarPendientes();
+      setErrorGuardar(true);
+      return;
+    }
     void flush();
   }
 
@@ -165,7 +176,20 @@ export default function VistaAsistencia({
 
   return (
     <section className="space-y-3" data-guia="asistencia-pase">
-      {estado && <BarraOffline estado={estado} onReintentar={() => void flush()} />}
+      {estado && (
+        <BarraOffline
+          estado={estado}
+          onReintentar={() => void reintentarBloqueadas()}
+          onActualizar={() => window.location.reload()}
+        />
+      )}
+
+      {errorGuardar && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          La última marca no se guardó: este dispositivo no dejó escribir. Libera espacio o sal
+          del modo privado y vuelve a marcarla.
+        </p>
+      )}
 
       {desdeRespaldo && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">

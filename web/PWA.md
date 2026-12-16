@@ -125,13 +125,18 @@ marcarle tres jornadas en un día.
   contra la app móvil es last-write-wins por ese campo (ver
   `docs/SYNC_PROBLEMA_Y_SOLUCION.md`); sellar al enviar haría que una marca de la
   mañana subida en la tarde le ganara a una corrección hecha en el móvil al mediodía.
-- Escribe con `upsert` sobre `uq_asist`, **reusando el `id` existente** de la fila. Un
+- Si el servidor ya tiene un valor más reciente de la celda, **gana el del servidor**
+  (la condición va dentro del UPDATE) y la barra lo avisa.
+- Escribe con INSERT o UPDATE, **nunca cambia el `id` existente** de la fila. Un
   `id` nuevo cambiaría la llave primaria y le dejaría dos filas al móvil, que
   reventarían al sincronizar — el error de producción del 2026-07-09.
 - Marcas con error permanente (RLS, dato inválido) dejan de reintentarse tras 3
   intentos pero **nunca se descartan**: siguen contando y se reportan en la barra.
-- Marcas de otra empresa (otro usuario inició sesión en el dispositivo) **sí** se
-  descartan al enviar, por seguridad multi-tenant.
+  «Reintentar» las desbloquea. Un token vencido o la red caída no cuentan como permanentes.
+- Marcas de otra empresa (otro usuario inició sesión en el dispositivo) no se envían
+  con la sesión actual ni se borran: salen cuando vuelve a entrar esa cuenta.
+- Sin copia del día, `/campo` usa la lista de gente del último día guardado (solo para
+  hoy en adelante, sin marcas). La sesión guardada vale sin red aunque el token venciera.
 
 ## 7. Pendiente de probar en dispositivo real
 

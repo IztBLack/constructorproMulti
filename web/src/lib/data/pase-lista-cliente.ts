@@ -29,12 +29,14 @@ export interface ColaboradorPaseLista {
   cuadrillaId: string | null;
   /** Ya formateado para mostrar: `nombre · especialidad`. */
   cuadrillaNombre: string | null;
+  /** Posición manual de su cuadrilla. Opcional: las copias viejas no la traen. */
+  cuadrillaOrden?: number;
 }
 
 export interface ObraPaseLista {
   id: string;
   nombre: string;
-  /** Solo `tipo_pago === 'DIA'`, activos, ordenados por nombre. */
+  /** Solo `tipo_pago === 'DIA'`, activos, en su orden manual y luego por nombre. */
   colaboradores: ColaboradorPaseLista[];
 }
 
@@ -68,11 +70,13 @@ interface FilaAsignacion {
 interface FilaColaborador {
   id: string;
   nombre: string;
+  orden: number;
 }
 
 interface FilaMiembroCuadrilla {
   colaborador_id: string;
-  cuadrillas: { id: string; nombre: string; especialidad: string } | null;
+  orden: number;
+  cuadrillas: { id: string; nombre: string; especialidad: string; orden: number } | null;
 }
 
 interface FilaAsistencia {
@@ -203,7 +207,7 @@ export async function cargarPaseLista(diaMs: number): Promise<DatosPaseLista> {
       orLanzar<FilaColaborador[]>(
         await supabase
           .from('colaboradores')
-          .select('id, nombre')
+          .select('id, nombre, orden')
           .in('id', lote)
           .eq('tipo_pago', 'DIA')
           .eq('activo', true)
@@ -218,7 +222,7 @@ export async function cargarPaseLista(diaMs: number): Promise<DatosPaseLista> {
       orLanzar<FilaMiembroCuadrilla[]>(
         (await supabase
           .from('cuadrilla_miembro')
-          .select('colaborador_id, cuadrillas(id, nombre, especialidad, activa, deleted_at)')
+          .select('colaborador_id, orden, cuadrillas(id, nombre, especialidad, orden, activa, deleted_at)')
           .in('colaborador_id', lote)
           .is('fecha_salida', null)
           .is('deleted_at', null)) as unknown as {
@@ -237,13 +241,17 @@ export async function cargarPaseLista(diaMs: number): Promise<DatosPaseLista> {
   // Cuadrilla por colaborador. Si alguien pertenece (por dato sucio) a dos
   // cuadrillas vigentes, gana la de nombre menor — determinista y espejo del
   // móvil, que ordena por nombre y se queda con la primera.
-  const cuadrillaPorColab = new Map<string, { id: string; nombre: string; especialidad: string }>();
+  const cuadrillaPorColab = new Map<string, NonNullable<FilaMiembroCuadrilla['cuadrillas']>>();
+  // Posición manual de cada persona (0026): la de su cuadrilla si tiene, o la
+  // suya propia. Se fija arrastrando en el móvil; aquí se respeta.
+  const posicion = new Map<string, number>(colaboradores.map((c) => [c.id, c.orden ?? 0]));
   for (const m of miembros) {
     const q = m.cuadrillas;
     if (!q) continue;
     const previa = cuadrillaPorColab.get(m.colaborador_id);
     if (!previa || q.nombre.localeCompare(previa.nombre, 'es') < 0) {
       cuadrillaPorColab.set(m.colaborador_id, q);
+      posicion.set(m.colaborador_id, m.orden ?? 0);
     }
   }
 
@@ -307,9 +315,12 @@ export async function cargarPaseLista(diaMs: number): Promise<DatosPaseLista> {
       cuadrillaNombre: q
         ? `${q.nombre} · ${ESPECIALIDAD_LABEL[q.especialidad] ?? q.especialidad}`
         : null,
+      cuadrillaOrden: q?.orden ?? 0,
     });
   }
-  for (const lista of porObra.values()) lista.sort(porNombre);
+  for (const lista of porObra.values()) {
+    lista.sort((a, b) => (posicion.get(a.id) ?? 0) - (posicion.get(b.id) ?? 0) || porNombre(a, b));
+  }
 
   // Fracciones ya marcadas. Se suman por si hubiera más de un registro para la
   // misma celda (no debería: `uq_asist` lo impide, pero el dato viejo del móvil
