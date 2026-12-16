@@ -22,8 +22,9 @@
 /// están prohibidas aquí:
 ///   - `supabase.auth.getUser()` → hace un round-trip a /auth/v1/user.
 ///   - consultar `usuarios_empresa` → obviamente también.
-/// Lo único que sí funciona offline es `supabase.auth.getSession()`: lee el JWT
-/// del almacenamiento local. De ahí sale el `user.id`, pero NO la empresa.
+/// Tampoco sirve `getSession()` con el token vencido: intenta refrescarlo y, sin
+/// red, devuelve `null`. Lo que sí funciona es leer la sesión guardada en el
+/// navegador (`usuarioLocal()`). De ahí sale el `user.id`, pero NO la empresa.
 ///
 /// Solución: un mapa local `userId → empresaId` que se escribe en
 /// `guardarSnapshotDia()`, es decir en el único momento en que SÍ hubo red y se
@@ -44,6 +45,7 @@
 
 import type { DatosPaseLista } from '@/lib/data/pase-lista-cliente';
 import { createClient } from '@/lib/supabase/client';
+import { usuarioLocal } from './usuario-local';
 import { STORE_SNAPSHOTS, hayIdb, idbDelete, idbDeleteMuchos, idbGet, idbGetAll, idbPut } from './idb';
 
 /// Se reutiliza el store `STORE_SNAPSHOTS` en lugar de crear uno nuevo porque
@@ -88,12 +90,14 @@ function claveTenant(userId: string): string {
 /**
  * `userId` de la sesión guardada en este navegador, o `null`.
  *
- * `getSession()` lee el JWT del almacenamiento local: funciona sin red, que es
- * justo el caso de uso. Si el token está vencido puede intentar refrescarlo y
- * fallar; se atrapa y se trata como "sin sesión" (fallo cerrado).
+ * Primero la sesión guardada, que se lee sin red aunque el token haya vencido
+ * (ver `usuarioLocal`). `getSession()` queda de respaldo; si falla se trata como
+ * "sin sesión" (fallo cerrado).
  */
 async function userIdDeLaSesion(): Promise<string | null> {
   if (typeof window === 'undefined') return null;
+  const local = await usuarioLocal();
+  if (local) return local;
   try {
     const { data } = await createClient().auth.getSession();
     return data?.session?.user?.id ?? null;
@@ -192,6 +196,37 @@ export async function leerSnapshotDiaConMotivo(
   }
 
   return { datos: reg.datos };
+}
+
+/**
+ * La lista de gente del último día guardado, para pasar lista en un día que este
+ * dispositivo todavía no ha cargado. Sin marcas: las de aquel día no son de éste.
+ *
+ * La copia es por día, así que sin esto la PRIMERA apertura de la mañana sin
+ * señal no tenía a quién marcar, aunque ayer se hubiera pasado lista aquí mismo.
+ *
+ * Misma guarda multi-tenant que `leerSnapshotDiaConMotivo`: solo copias de la
+ * empresa que este usuario tiene mapeada.
+ */
+export async function leerListaAnterior(
+  diaMs: number,
+): Promise<{ datos: DatosPaseLista; deDia: number } | null> {
+  if (!hayIdb()) return null;
+  const userId = await userIdDeLaSesion();
+  if (!userId) return null;
+  const tenant = await idbGet<RegistroTenant>(STORE_SNAPSHOTS, claveTenant(userId));
+  if (!tenant) return null;
+
+  const ultimo = (await idbGetAll<RegistroDia>(STORE_SNAPSHOTS))
+    .filter(
+      (r) =>
+        r.clave.startsWith(PREFIJO_DIA) &&
+        r.datos.empresaId === tenant.empresaId &&
+        r.datos.diaMs < diaMs,
+    )
+    .sort((a, b) => b.datos.diaMs - a.datos.diaMs)[0];
+  if (!ultimo) return null;
+  return { datos: { ...ultimo.datos, diaMs, fracciones: {} }, deDia: ultimo.datos.diaMs };
 }
 
 /**

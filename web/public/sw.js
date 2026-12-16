@@ -15,13 +15,13 @@
  * Por eso este SW solo cachea recursos públicos e inmutables:
  *   - `/_next/static/*` (assets con hash en el nombre)
  *   - `/icons/*` y el favicon
- *   - la página `/offline` (estática, sin datos)
+ *   - las páginas `/offline` y `/campo` (estáticas, sin datos de nadie)
  *
- * Las navegaciones van *siempre* a la red primero y su respuesta NUNCA se
+ * Las demás navegaciones van *siempre* a la red primero y su respuesta NUNCA se
  * guarda; si la red falla se sirve `/offline` desde el precache.
  */
 
-const CACHE = 'constructorpro-v3';
+const CACHE = 'constructorpro-v4';
 const OFFLINE_URL = '/offline';
 
 /** Pantalla de captura de campo. Se precachea porque es la única que tiene que
@@ -30,10 +30,8 @@ const OFFLINE_URL = '/offline';
  *  guardarla no rompe el aislamiento multi-tenant. */
 const CAMPO_URL = '/campo';
 
-/** Recursos precacheados en `install`. Todos públicos y sin datos de usuario. */
+/** Íconos precacheados en `install`. Si alguno falta no se rompe nada. */
 const PRECACHE_URLS = [
-  OFFLINE_URL,
-  CAMPO_URL,
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-192.png',
@@ -64,12 +62,45 @@ function esEstaticoCacheable(url) {
   );
 }
 
+/**
+ * Guarda una página **junto con los archivos que necesita para funcionar**.
+ *
+ * Guardar solo el HTML deja una pantalla que se ve pero no responde: los chunks
+ * de `/_next/static` se quedaban fuera en la primera visita (se piden antes de
+ * que el SW controle la página) y tras cada deploy (el HTML nuevo apunta a
+ * archivos que nadie ha bajado). Por eso los archivos van primero y el HTML al
+ * final: si algo falla a medias, la copia anterior sigue completa y sirviendo.
+ */
+async function guardarPagina(cache, clave, respuesta) {
+  const tipo = respuesta.headers.get('content-type') || '';
+  if (respuesta.status !== 200 || respuesta.redirected || !tipo.startsWith('text/html')) {
+    throw new Error('Respuesta no guardable para ' + clave);
+  }
+  const html = await respuesta.clone().text();
+  const archivos = new Set(html.match(/\/_next\/static\/[^"'\\\s<>)]+/g) || []);
+  await Promise.all(
+    [...archivos].map(async (archivo) => {
+      const url = archivo.replaceAll('&amp;', '&');
+      if (!(await cache.match(url))) await cache.add(url);
+    }),
+  );
+  await cache.put(clave, respuesta);
+}
+
+async function precachearPagina(cache, url) {
+  await guardarPagina(cache, url, await fetch(new Request(url, { cache: 'reload' })));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      // `addAll` es todo-o-nada; si un ícono falta preferimos no romper la
-      // instalación completa, así que cacheamos uno por uno tolerando fallos.
+      // `/campo` es obligatoria: si no se pudo guardar completa (señal débil), la
+      // instalación falla a propósito. Así sigue activo el SW anterior con SU
+      // copia, en vez de borrarla en `activate` y dejar al equipo sin pantalla;
+      // el navegador lo reintenta en la siguiente visita.
+      await precachearPagina(cache, CAMPO_URL);
+      await precachearPagina(cache, OFFLINE_URL).catch(() => undefined);
       await Promise.all(
         PRECACHE_URLS.map((url) =>
           cache.add(new Request(url, { cache: 'reload' })).catch(() => undefined),
@@ -97,7 +128,8 @@ self.addEventListener('activate', (event) => {
 });
 
 /** Cache-first para estáticos con hash: si está en caché no se vuelve a pedir. */
-async function cacheFirst(request) {
+async function cacheFirst(event) {
+  const { request } = event;
   const cache = await caches.open(CACHE);
   const enCache = await cache.match(request);
   if (enCache) return enCache;
@@ -105,7 +137,8 @@ async function cacheFirst(request) {
   const respuesta = await fetch(request);
   // Solo guardamos respuestas completas y correctas (nada de 206 ni opacas).
   if (respuesta && respuesta.status === 200 && respuesta.type === 'basic') {
-    cache.put(request, respuesta.clone());
+    // `waitUntil`: sin él, iOS puede dormir el SW antes de terminar de escribir.
+    event.waitUntil(cache.put(request, respuesta.clone()).catch(() => undefined));
   }
   return respuesta;
 }
@@ -130,6 +163,12 @@ function esCampo(url) {
  *
  * `ignoreVary` es imprescindible: Next responde con `Vary: RSC, Next-Router-...`,
  * y sin ignorarlo `cache.match` no acierta aunque el recurso esté guardado.
+ *
+ * `ignoreSearch` NO se usa, y no hay que volver a ponerlo: `/campo?_rsc=…` (datos
+ * internos de Next) también coincidiría con la búsqueda del HTML, y sin señal la
+ * pantalla mostraba ese texto crudo en vez del pase de lista. No hace falta: las
+ * navegaciones ya se guardan y se buscan bajo la clave fija `/campo`, traigan la
+ * query que traigan.
  */
 async function campoDesdeCache(event) {
   const { request } = event;
@@ -139,26 +178,26 @@ async function campoDesdeCache(event) {
   // Las navegaciones se guardan bajo una clave fija: el HTML de /campo es el
   // mismo para cualquier usuario y cualquier query.
   const clave = esNavegacion ? CAMPO_URL : request;
-  const enCache = await cache.match(clave, { ignoreVary: true, ignoreSearch: esNavegacion });
+  const enCache = await cache.match(clave, { ignoreVary: true });
 
-  const desdeRed = fetch(request)
-    .then((respuesta) => {
-      if (respuesta && respuesta.status === 200 && respuesta.type === 'basic') {
-        cache.put(clave, respuesta.clone()).catch(() => undefined);
-      }
-      return respuesta;
-    })
-    .catch(() => null);
+  const desdeRed = fetch(request).catch(() => null);
+  // Se guarda por detrás, sin hacer esperar a la pantalla: la próxima apertura
+  // trae la versión nueva. El clon se saca antes de entregar la respuesta.
+  const guardado = desdeRed.then((respuesta) => {
+    if (!respuesta || respuesta.status !== 200 || respuesta.type !== 'basic') return undefined;
+    const copia = respuesta.clone();
+    return esNavegacion ? guardarPagina(cache, clave, copia) : cache.put(clave, copia);
+  });
+  event.waitUntil(guardado.catch(() => undefined));
 
-  if (enCache) {
-    // Se responde ya con la copia y se refresca por detrás: la próxima apertura
-    // trae la versión nueva sin que esta se quede esperando a la red.
-    event.waitUntil(desdeRed);
-    return enCache;
-  }
+  if (enCache) return enCache;
 
   const respuesta = await desdeRed;
   if (respuesta) return respuesta;
+
+  // A un pedido de datos no se le contesta con la página `/offline`: con el
+  // error, Next navega a `/campo`, que sí tiene copia.
+  if (!esNavegacion) return Response.error();
 
   const offline = await cache.match(OFFLINE_URL, { ignoreVary: true });
   return (
@@ -216,7 +255,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (esEstaticoCacheable(url)) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(event));
     return;
   }
 
