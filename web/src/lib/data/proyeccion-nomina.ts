@@ -20,7 +20,8 @@
 
 
 import { calcularNomina } from './nomina-calculo';
-import type { Asistencia, Colaborador, Destajo, Puesto } from './types';
+import type { Asistencia, Colaborador, Destajo, PeriodoPago, Puesto } from './types';
+import { salarioDiarioDesdePeriodo } from './salario';
 import { partesTz, medianocheMx, sumarDiasCalendario } from './tz';
 
 // Los permisos viven en `lib/auth/sueldos.ts`: gobiernan también la nómina, que
@@ -92,6 +93,112 @@ export interface AjusteProyeccion {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// Sueldo capturado, plazas y redondeo
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// `PeriodoPago` NO se redefine aquí: vive en `./types` desde que existe el
+/// sueldo por periodo en el catálogo, y tener dos definiciones del mismo
+/// concepto es como empiezan a separarse. Se reexporta para que quien use el
+/// escenario no tenga que importarlo de dos sitios.
+export type { PeriodoPago } from './types';
+export type ModoRedondeo = 'CERCANO' | 'ARRIBA' | 'ABAJO';
+export type CampoRedondeo = 'SALARIO_DIA' | 'RAYA' | 'SUBTOTALES' | 'TOTAL';
+
+/// El sueldo tal como se capturó, no solo el diario que salió de él.
+///
+/// El escenario ya guarda un `salarioOverride` con el salario POR DÍA, que es lo
+/// que consume el cálculo. Eso alcanzaba mientras el diario se capturaba a mano;
+/// con el sueldo por periodo hace falta recordar de DÓNDE salió ese diario: si
+/// solo se guardara el resultado, al reabrir la ficha habría que adivinar si
+/// $600 vinieron de $3,600 semanales o de $15,600 mensuales.
+///
+/// Los dos conviven: esto es lo capturado, `salarioOverride` es lo derivado.
+export interface SueldoProyectado {
+  periodo: PeriodoPago;
+  monto: number;
+  diasSemana: number;
+}
+
+/// Prefijo del id de una plaza: lo que la distingue de un colaborador real en
+/// cualquier mapa del escenario sin llevar una lista aparte.
+export const PREFIJO_PLAZA = 'plaza:';
+
+export function esPlaza(id: string): boolean {
+  return id.startsWith(PREFIJO_PLAZA);
+}
+
+/// Un puesto sin cubrir: «4 × Maestro a $3,600». No existe en el catálogo y
+/// muere con el escenario; sirve para preguntar cuánto costaría contratarlos.
+export interface PlazaProyectada {
+  id: string;
+  etiqueta: string;
+  puestoId: string;
+  obraId: string | null;
+  cuadrillaId: string | null;
+  sueldo: SueldoProyectado;
+}
+
+/// El colaborador SINTÉTICO que ve el calculador.
+///
+/// Una plaza no existe en el catálogo, pero dentro del escenario tiene que
+/// comportarse como una persona más: días, sueldo, obra y ajustes. En vez de
+/// enseñarle al calculador qué es una plaza —y arriesgar que la trate distinto
+/// en alguno de los sitios donde recorre gente—, la plaza se disfraza de
+/// colaborador y el calculador no se entera. Espeja `comoColaborador` del móvil.
+///
+/// Quien llama a `calcularProyeccion` tiene que meterlas en `colaboradores`:
+/// el calculador solo arma renglones de los participantes que encuentra ahí.
+export function plazaComoColaborador(plaza: PlazaProyectada): Colaborador {
+  return {
+    id: plaza.id,
+    empresa_id: '',
+    nombre: plaza.etiqueta,
+    puesto_id: plaza.puestoId || null,
+    tipo_pago: 'DIA',
+    telefono: null,
+    contacto_nombre: null,
+    contacto_telefono: null,
+    contacto_parentesco: null,
+    activo: true,
+    salario_personalizado: salarioDiarioDesdePeriodo(
+      plaza.sueldo.monto,
+      plaza.sueldo.periodo,
+      plaza.sueldo.diasSemana,
+    ),
+    periodo_pago: plaza.sueldo.periodo,
+    salario_periodo: plaza.sueldo.monto,
+    dias_semana: plaza.sueldo.diasSemana,
+    created_at: 0,
+    updated_at: 0,
+    server_updated_at: null,
+    deleted_at: null,
+  };
+}
+
+/// Las plazas del escenario, ya disfrazadas, para concatenar al catálogo.
+export function plazasComoColaboradores(estado: ProyeccionEstado): Colaborador[] {
+  return Object.values(estado.plazas).map(plazaComoColaborador);
+}
+
+/// Redondeo de presentación: no cambia lo capturado, ajusta cómo se enseña.
+export interface RedondeoConfig {
+  activo: boolean;
+  /// Múltiplo al que se redondea, en pesos.
+  paso: number;
+  modo: ModoRedondeo;
+  /// Qué cifras se redondean. Vacío con `activo` en true es válido aunque
+  /// inútil: la UI lo evita apagando el interruptor.
+  campos: CampoRedondeo[];
+}
+
+export const REDONDEO_APAGADO: RedondeoConfig = {
+  activo: false,
+  paso: 1,
+  modo: 'CERCANO',
+  campos: [],
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
 // Escenario
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -129,6 +236,36 @@ export interface ProyeccionEstado {
   /// pertenecerían a ninguna parte y no sumarían a la raya de ninguna obra.
   /// No escribe nada en `obra_colaborador`: es del escenario y muere con él.
   obraBase: Record<string, string>;
+
+  /// `colaboradorId → sueldo capturado`. Convive con `salarioOverride`, que es
+  /// el diario derivado y lo que consume el cálculo.
+  sueldoOverride: Record<string, SueldoProyectado>;
+
+  /// `plazaId → plaza`. La llave lleva el prefijo `plaza:` y es la misma que se
+  /// usa en `participantes`, `diasProyectados` y el resto de mapas por persona:
+  /// una plaza se comporta como alguien más en todo salvo en que no existe.
+  plazas: Record<string, PlazaProyectada>;
+
+  redondeo: RedondeoConfig;
+}
+
+/// Escenario recién nacido, sin nadie dentro. Los campos que se agregaron
+/// después viven aquí con su vacío para que ningún sitio tenga que acordarse.
+export function escenarioVacio(lunesMs: number): ProyeccionEstado {
+  return {
+    lunesMs,
+    participantes: [],
+    diasProyectados: {},
+    destajoEstimado: {},
+    salarioOverride: {},
+    ajustes: [],
+    simularCompleta: false,
+    obraPorDia: {},
+    obraBase: {},
+    sueldoOverride: {},
+    plazas: {},
+    redondeo: REDONDEO_APAGADO,
+  };
 }
 
 /// Saca a alguien del escenario y borra TODO lo que colgaba de esa persona.
@@ -158,11 +295,114 @@ export function sinParticipante(
     salarioOverride: sin(estado.salarioOverride),
     obraPorDia: sin(estado.obraPorDia),
     obraBase: sin(estado.obraBase),
+    sueldoOverride: sin(estado.sueldoOverride),
+    // Si es una plaza, se va también su ficha: nadie más la referencia y
+    // dejarla sería un renglón fantasma que reaparece al guardar.
+    plazas: sin(estado.plazas),
     // Un anticipo colgando de alguien que ya no está sumaría al total sin que
     // se vea de dónde sale.
     ajustes: estado.ajustes.filter(
       (a) => !(a.destino === 'COLABORADOR' && a.destinoId === colaboradorId),
     ),
+  };
+}
+
+/// Guarda el sueldo capturado y, con él, el diario que consume el cálculo.
+///
+/// Se escriben SIEMPRE los dos. Separarlos es la manera segura de que un día
+/// queden en desacuerdo y la ficha enseñe $3,600 semanales mientras la tabla
+/// cobra un diario viejo. Espeja `ProyeccionEstado.conSueldo` del móvil.
+export function conSueldo(
+  estado: ProyeccionEstado,
+  colaboradorId: string,
+  sueldo: SueldoProyectado | null,
+): ProyeccionEstado {
+  const sueldoOverride = { ...estado.sueldoOverride };
+  const salarioOverride = { ...estado.salarioOverride };
+  const plazas = { ...estado.plazas };
+
+  if (sueldo === null) {
+    delete sueldoOverride[colaboradorId];
+    delete salarioOverride[colaboradorId];
+  } else {
+    sueldoOverride[colaboradorId] = sueldo;
+    const diario = salarioDiarioDesdePeriodo(
+      sueldo.monto,
+      sueldo.periodo,
+      sueldo.diasSemana,
+    );
+    if (diario === null) delete salarioOverride[colaboradorId];
+    else salarioOverride[colaboradorId] = diario;
+
+    // Si es una plaza, su ficha lleva el mismo sueldo: son la misma cosa vista
+    // desde dos sitios, y dejarlas separadas las desincroniza al guardar.
+    const plaza = plazas[colaboradorId];
+    if (plaza) plazas[colaboradorId] = { ...plaza, sueldo };
+  }
+
+  return { ...estado, sueldoOverride, salarioOverride, plazas };
+}
+
+/// Da de alta N plazas de un puesto y las mete al escenario con sus días.
+///
+/// La numeración mira las que YA existen del mismo puesto para no repetir
+/// «Maestro 1» dos veces: la lista dejaría de poder distinguirlas.
+export function conPlazas(
+  estado: ProyeccionEstado,
+  params: {
+    puestoId: string;
+    puestoNombre: string;
+    cuantas: number;
+    sueldo: SueldoProyectado;
+    obraId: string | null;
+    cuadrillaId?: string | null;
+    dias: number[];
+  },
+): { estado: ProyeccionEstado; nuevas: PlazaProyectada[] } {
+  const { puestoId, puestoNombre, cuantas, sueldo, obraId, dias } = params;
+  const usadas = Object.values(estado.plazas).filter((p) => p.puestoId === puestoId).length;
+
+  let siguiente = { ...estado };
+  const nuevas: PlazaProyectada[] = [];
+
+  for (let i = 0; i < Math.max(0, cuantas); i++) {
+    const id = `${PREFIJO_PLAZA}${crypto.randomUUID()}`;
+    const plaza: PlazaProyectada = {
+      id,
+      etiqueta: `${puestoNombre} ${usadas + i + 1}`,
+      puestoId,
+      obraId,
+      cuadrillaId: params.cuadrillaId ?? null,
+      sueldo,
+    };
+    nuevas.push(plaza);
+    siguiente = {
+      ...siguiente,
+      participantes: [...siguiente.participantes, id],
+      diasProyectados: { ...siguiente.diasProyectados, [id]: [...dias].sort((a, b) => a - b) },
+      plazas: { ...siguiente.plazas, [id]: plaza },
+      obraBase: obraId
+        ? { ...siguiente.obraBase, [id]: obraId }
+        : siguiente.obraBase,
+    };
+    siguiente = conSueldo(siguiente, id, sueldo);
+  }
+
+  return { estado: siguiente, nuevas };
+}
+
+/// Cambia la etiqueta de una plaza. NO le mueve el sueldo: renombrar es
+/// renombrar, y que de paso se recalculara algo sería una sorpresa cara.
+export function conEtiquetaDePlaza(
+  estado: ProyeccionEstado,
+  plazaId: string,
+  etiqueta: string,
+): ProyeccionEstado {
+  const plaza = estado.plazas[plazaId];
+  if (!plaza) return estado;
+  return {
+    ...estado,
+    plazas: { ...estado.plazas, [plazaId]: { ...plaza, etiqueta: etiqueta.trim() || plaza.etiqueta } },
   };
 }
 
