@@ -1,0 +1,516 @@
+===============================================================================
+ CONSTRUCTORPRO — ANÁLISIS DE REQUERIMIENTOS
+ Etapa de planeación simulada: el cliente (contratista) y el programador
+===============================================================================
+
+ Fecha del documento ........ 12 de octubre de 2026
+ Producto ................... ConstructorPro (app móvil Flutter + web Next.js)
+ Base del análisis .......... rama main, commit 18cbe93 (móvil 1.5.1+21)
+ Roles en la simulación ..... CLIENTE  = dueño de una empresa contratista
+                              PROGRAMADOR = responsable del desarrollo
+
+ Cómo leer este documento:
+   Parte 1  Contexto: qué es el sistema hoy y cómo está construido.
+   Parte 2  Simulación de la entrevista de planeación (cliente <-> programador).
+   Parte 3  Preguntas del análisis de requerimientos, respondidas.
+   Parte 4  Trazabilidad: qué de lo pedido ya existe y qué falta.
+   Parte 5  Decisiones que siguen abiertas para el cliente.
+
+
+===============================================================================
+ PARTE 1. CONTEXTO: EL SISTEMA ACTUAL
+===============================================================================
+
+1.1 Qué es
+----------
+ConstructorPro es un sistema de gestión de obras para contratistas mexicanos.
+Cubre el ciclo completo de una obra: cotizar, convertir la cotización en obra,
+asignar gente y cuadrillas, pasar lista, calcular la raya semanal, registrar
+el dinero que entra y sale, cobrar al cliente y entregar reportes en PDF.
+
+Es un solo producto con dos caras sobre la misma base de datos:
+
+  - App móvil (Android e iOS, un solo código en Flutter). Pensada para la obra:
+    funciona completa sin señal y sin cuenta. Si el usuario vincula una cuenta,
+    sincroniza con la nube.
+  - Web (Next.js, desplegada en Vercel). Pensada para la oficina (/admin), para
+    el cliente final (/cliente, portal de solo lectura) y para captura de campo
+    desde iPhone sin tienda de apps (/campo, como PWA).
+
+Las dos comparten nombres, datos, reglas de cálculo y paleta de diseño.
+
+1.2 Arquitectura
+----------------
+  Móvil
+    - Dart + Flutter (Material 3), estado con Riverpod.
+    - Base local SQLite con Drift: es la fuente de verdad en el teléfono.
+    - Motor de sincronización propio (push/pull, conflictos, roles).
+    - PDF generado en el teléfono (pdf + printing).
+    - Importación de estados de cuenta en Excel/CSV.
+    - Notificaciones locales (recordatorio de nómina) y widgets de inicio.
+    - Organización por capas: core / data / domain / presentation.
+
+  Web
+    - Next.js (App Router), TypeScript, Tailwind.
+    - PWA para campo con almacenamiento local (funciona sin conexión).
+    - Monitoreo de errores con Sentry.
+
+  Nube
+    - Supabase (PostgreSQL + Auth + Storage).
+    - Multiempresa: cada fila pertenece a una empresa y las políticas RLS
+      (Row Level Security) impiden que una empresa vea datos de otra.
+    - 48 migraciones SQL versionadas (0001 a 0048), todas aplicadas en
+      producción.
+
+  Calidad
+    - Unas 60 suites de prueba en el móvil y unas 58 en la web.
+    - Pruebas de PARIDAD: los cálculos de dinero (nómina, presupuesto, notas
+      de obra, textos de PDF) existen en Dart y en TypeScript, y hay pruebas
+      que fijan que den el mismo número en las dos plataformas.
+    - Prueba de contraste de color que hace fallar el build si algo no cumple
+      el nivel AA de accesibilidad.
+    - Una prueba de migración por cada versión del esquema local, con datos.
+
+1.3 Módulos que existen hoy
+---------------------------
+El sistema está partido en 20 módulos que cada empresa prende o apaga.
+Apagar un módulo lo OCULTA, nunca borra datos.
+
+  Núcleo (desde el inicio)
+    Obras y clientes ........ alta de obras, presupuesto por obra, IVA, clientes.
+    Cotizaciones ............ secciones y partidas, catálogo de conceptos, clave
+                              automática, importar desde texto, estados
+                              (borrador > enviada > aceptada/rechazada),
+                              re-aprobación del cliente, PDF.
+    Equipo .................. colaboradores, puestos y salarios, sueldo con
+                              vigencia por periodo, asignación a varias obras.
+    Asistencia y nómina ..... pase de lista diario (completo, 3/4, 1/2, falta),
+                              raya semanal lunes a domingo, destajos.
+    Cuadrillas .............. equipos con cabo, rotan entre obras, pase de lista
+                              agrupado, destajo por cuadrilla repartido en %.
+    Caja / tesorería ........ entradas y salidas por obra, comprobantes,
+                              gasto ligado a partida, importar estado de cuenta
+                              con detección de duplicados.
+    Proyección de nómina .... raya esperada de las próximas semanas, reusando el
+                              mismo calculador de la nómina real.
+    Notas de trato .......... acuerdos de palabra con socios o constructoras
+                              que no están en el sistema; saldo sugerido y
+                              editable a mano.
+    Portal del cliente ...... el cliente ve sus cotizaciones, el avance y su
+                              estado de cuenta (nunca ve las salidas internas).
+
+  Alcance ampliado (fases F1 a F7, hoy en la web)
+    Extras / órdenes de cambio, utilidad por obra, datos para facturar,
+    compras y material (proveedores, órdenes, inventario), avance y
+    estimaciones, bitácora con fotos, programa de obra, cumplimiento
+    (IMSS / SIROC / REPSE), subcontratos, seguridad en obra, postventa y
+    herramienta.
+
+1.4 Usuarios y roles
+--------------------
+  admin ........ dueño: ve y decide todo, activa módulos, invita usuarios.
+  supervisor ... opera la obra: asistencia, nómina, caja; no ve la utilidad.
+  residente .... supervisor limitado a las obras que tiene asignadas.
+  contador ..... finanzas y documentos fiscales; ve la utilidad.
+  compras ...... requisiciones, órdenes de compra, proveedores.
+  almacen ...... entradas y salidas de material.
+  colaborador .. trabajador: ve lo suyo.
+  cliente ...... portal de solo lectura de sus obras y cotizaciones.
+
+1.5 Estado actual y brechas conocidas
+-------------------------------------
+  - Web: tiene los 20 módulos.
+  - Móvil: cubre el núcleo y la bitácora; los módulos nuevos aparecen con la
+    nota "disponible en la web". La brecha principal es la capa de tesorería.
+  - Auditoría de UX del móvil (octubre 2026), plan en tres fases:
+      Fase A "que no asuste y que no pierda nada" ..... HECHA (1.5.1).
+      Fase B "que hable como la web" (nombres, fechas, ayuda) .... pendiente.
+      Fase C "que se ordene como la web" (navegación, caja, tableta) pendiente.
+  - Widgets de inicio del móvil: hechos en una rama, sin publicar.
+
+
+===============================================================================
+ PARTE 2. SIMULACIÓN DE LA ENTREVISTA DE PLANEACIÓN
+===============================================================================
+
+ Supuesto de la simulación: estamos al inicio del proyecto. El cliente es el
+ dueño de una empresa contratista con dos cuadrillas, entre 20 y 35
+ trabajadores a raya, varias obras al mismo tiempo, una contadora externa y
+ clientes particulares y desarrolladoras. Hoy lleva todo en Excel, libretas
+ y WhatsApp. El sistema descrito en la Parte 1 es el resultado de esta
+ planeación y de sus iteraciones.
+
+-------------------------------------------------------------------------------
+ Sesión 1 — El problema
+-------------------------------------------------------------------------------
+
+PROGRAMADOR: Cuénteme cómo es una semana normal en su empresa.
+
+CLIENTE: El lunes mis cabos me mandan por WhatsApp quién llegó. Yo lo paso
+  a un Excel por obra. El viernes saco la raya: cuántos días trabajó cada
+  quien, si fue medio día, si hubo destajo, y le resto los anticipos. Eso me
+  lleva toda la tarde del jueves, y casi siempre hay un error que alguien
+  me reclama.
+
+PROGRAMADOR: ¿Qué pasa cuando hay un error?
+
+CLIENTE: Se pierde confianza. El trabajador dice "yo vine el martes" y no
+  tengo cómo demostrarlo. Y si le pago de más, ese dinero no regresa.
+
+PROGRAMADOR: ¿Y con el dinero de la obra?
+
+CLIENTE: Ese es el otro problema. El cliente me da anticipos, yo compro
+  material, pago raya, pago a un maestro por fuera... y al final no sé si
+  la obra me dejó ganancia. Lo sé cuando ya terminó, o nunca.
+
+PROGRAMADOR: ¿Cómo cotiza hoy?
+
+CLIENTE: En Excel, copiando una cotización vieja. Tardo y se ve poco
+  profesional. A veces el cliente me pide un cambio y tengo que rehacerla.
+
+PROGRAMADOR: ¿Qué le pide el cliente durante la obra?
+
+CLIENTE: Que le diga cuánto lleva pagado y cuánto debe. Me llama a cada
+  rato. Me gustaría que lo pudiera ver él solo.
+
+-------------------------------------------------------------------------------
+ Sesión 2 — El entorno de trabajo
+-------------------------------------------------------------------------------
+
+PROGRAMADOR: ¿Quién va a usar el sistema?
+
+CLIENTE: Yo, mis cabos o supervisores para pasar lista, mi contadora para
+  ver los números y, si se puede, mis clientes para ver su obra.
+
+PROGRAMADOR: ¿Hay señal en las obras?
+
+CLIENTE: Muchas veces no. Hay obras en las afueras donde el teléfono no
+  agarra nada. Si la app necesita internet, no sirve.
+
+PROGRAMADOR: ¿Qué teléfonos usan?
+
+CLIENTE: Los cabos traen Android, casi siempre baratos. Yo uso una tableta
+  en la oficina. Algún cliente trae iPhone.
+
+PROGRAMADOR: ¿Sus trabajadores están dados de alta en el IMSS?
+
+CLIENTE: Algunos sí, la mayoría no. Así es en la construcción.
+
+PROGRAMADOR: Entonces el sistema no puede exigir RFC ni IMSS para
+  funcionar, pero sí puede ayudar al que se quiera formalizar.
+
+CLIENTE: Exacto. No quiero algo que me obligue a ser una constructora
+  grande.
+
+-------------------------------------------------------------------------------
+ Sesión 3 — Las reglas del negocio
+-------------------------------------------------------------------------------
+
+PROGRAMADOR: Para calcular la raya, ¿cómo cuenta la semana?
+
+CLIENTE: De lunes a domingo, se paga el sábado. El día se cobra completo,
+  tres cuartos o medio, según la hora a la que se fue.
+
+PROGRAMADOR: ¿Y si a alguien le subo el sueldo a mitad de la obra?
+
+CLIENTE: Las semanas que ya pagué no se deben mover. El nuevo sueldo cuenta
+  desde que se lo subí.
+
+PROGRAMADOR: Entonces el sueldo se guarda con fecha de inicio, no como un
+  solo número. ¿Cómo funcionan los destajos?
+
+CLIENTE: Le doy a la cuadrilla un trabajo por un precio cerrado, por
+  ejemplo un muro, y el cabo reparte el dinero en porcentajes.
+
+PROGRAMADOR: Lo modelamos como una bolsa que se reparte; cada persona
+  recibe su parte como destajo y la raya lo suma sin cálculos aparte.
+  ¿Quién decide los montos cuando hay un trato de palabra con otro maestro?
+
+CLIENTE: Yo. La app me puede sugerir, pero el número final lo pongo yo.
+
+PROGRAMADOR: Regla anotada: el sistema sugiere, el dueño decide.
+
+-------------------------------------------------------------------------------
+ Sesión 4 — Alcance y prioridades
+-------------------------------------------------------------------------------
+
+PROGRAMADOR: Si solo pudiera tener tres cosas en la primera versión,
+  ¿cuáles serían?
+
+CLIENTE: Pasar lista y sacar la raya, saber cuánto dinero entra y sale de
+  cada obra, y cotizar rápido con un PDF que se vea bien.
+
+PROGRAMADOR: ¿Y lo que puede esperar?
+
+CLIENTE: Que el cliente vea su obra, controlar material, cobrar por avance.
+
+PROGRAMADOR: Propongo esto: primero el núcleo (obras, equipo, asistencia,
+  nómina, caja, cotizaciones, PDF) en el móvil y sin internet. Después la
+  nube y la web para la oficina y el portal del cliente. Al final los
+  módulos de empresa más grande, que cada quien prende si los necesita.
+
+CLIENTE: Me parece bien, pero no quiero que mis cabos vean cosas que no
+  usan. Se van a confundir.
+
+PROGRAMADOR: Por eso habrá roles y módulos. El cabo ve el pase de lista;
+  la contadora ve los números; usted ve todo. Y lo que su empresa no usa,
+  se apaga.
+
+-------------------------------------------------------------------------------
+ Sesión 5 — Lo que NO entra
+-------------------------------------------------------------------------------
+
+PROGRAMADOR: Hay cosas que conviene dejar fuera. ¿Quiere que el sistema
+  calcule las cuotas del IMSS o el ISR de la nómina?
+
+CLIENTE: Eso lo hace mi contadora.
+
+PROGRAMADOR: Bien, porque es responsabilidad legal y cambia cada año. Lo
+  que sí haremos es preparar la información para ella. Tampoco vamos a
+  timbrar facturas ni conectarnos al SAT, ni hacer diagramas de Gantt con
+  ruta crítica. Eso es otro producto.
+
+CLIENTE: De acuerdo. Lo que necesito es controlar mi dinero y a mi gente.
+
+
+===============================================================================
+ PARTE 3. PREGUNTAS DEL ANÁLISIS DE REQUERIMIENTOS
+===============================================================================
+
+P1. ¿Qué problema quiere resolver el cliente?
+---------------------------------------------
+Hoy la operación de la empresa depende de Excel, libretas y WhatsApp, lo que
+causa tres pérdidas:
+
+  a) Tiempo y errores en la raya: horas cada semana para calcularla a mano,
+     con reclamos y pagos de más que no se recuperan.
+  b) Falta de control del dinero: no se sabe en tiempo real cuánto ha
+     entrado y salido de cada obra, ni si la obra deja ganancia.
+  c) Mala comunicación con el cliente: el cliente no ve su estado de cuenta
+     y los cambios o extras se acuerdan de palabra y luego no se cobran.
+
+P2. ¿Quiénes son los usuarios y los interesados?
+------------------------------------------------
+  Interesado principal ... el dueño (decide, paga, cotiza).
+  Usuarios de campo ...... cabos, supervisores y residentes (pasan lista,
+                           registran gastos y bitácora, muchas veces sin
+                           señal).
+  Usuarios de oficina .... contadora, compras, almacén.
+  Usuario externo ........ el cliente de la obra (consulta su información).
+  Afectados indirectos ... los trabajadores, cuya raya depende de que la
+                           asistencia sea correcta.
+
+P3. ¿Cuáles son los objetivos medibles?
+---------------------------------------
+  O1 Sacar la raya semanal de todas las obras en menos de 15 minutos,
+     contra una tarde completa hoy.
+  O2 Cero diferencias entre la raya calculada y la pagada que no tengan
+     explicación (cada día pagado tiene su registro de asistencia).
+  O3 Conocer el saldo de cualquier obra (entradas menos salidas) en el
+     momento, desde el teléfono.
+  O4 Emitir una cotización en PDF en menos de 10 minutos usando el
+     catálogo.
+  O5 Que el cliente consulte su estado de cuenta sin llamar al dueño.
+
+P4. ¿Cuál es el alcance (lo que SÍ entra)?
+------------------------------------------
+  Primera etapa — núcleo móvil sin conexión
+    - Obras: alta, presupuesto, estados, cambio rápido entre obras.
+    - Equipo: colaboradores, puestos, sueldos con vigencia, multi-obra.
+    - Asistencia: pase de lista diario de todas las obras activas.
+    - Nómina: raya semanal, destajos, anticipos y descuentos, registro en
+      caja.
+    - Caja: entradas y salidas por obra con comprobante.
+    - Cotizaciones: partidas, catálogo, IVA y descuento, estados, PDF.
+    - Reportes PDF por obra y globales; respaldo e importación.
+
+  Segunda etapa — nube, oficina y cliente
+    - Cuenta y sincronización con la nube, multiempresa y con aislamiento
+      entre empresas.
+    - Web de oficina con los mismos módulos.
+    - Portal del cliente de solo lectura.
+    - Roles: admin, supervisor, contador, colaborador, cliente.
+    - Cuadrillas, proyección de nómina, notas de trato, importar estados de
+      cuenta bancarios.
+
+  Tercera etapa — crecer a constructora (por módulos)
+    - Sistema de módulos que se prenden y apagan; cuestionario de alta.
+    - Extras con aprobación del cliente; utilidad por obra.
+    - Datos para facturar (sin timbrar).
+    - Compras y material; avance y estimaciones.
+    - Bitácora con fotos; programa de obra.
+    - Cumplimiento IMSS/SIROC/REPSE; subcontratos.
+    - Seguridad, postventa, herramienta.
+    - Roles extra: residente, compras, almacén.
+
+P5. ¿Qué queda FUERA del alcance?
+---------------------------------
+  - Cálculo de cuotas del IMSS, ISR o Infonavit (nómina fiscal).
+  - Timbrar facturas o conectarse al SAT, IMSS o STPS.
+  - Guardar e.firma, CSD o contraseñas de terceros.
+  - Gantt con ruta crítica, BIM, licitaciones.
+  - Pedir RFC o datos fiscales para registrarse.
+  - Bloquear datos cuando un módulo se apaga.
+
+P6. ¿Cuáles son los requisitos funcionales principales?
+-------------------------------------------------------
+  RF01 Registrar obras con cliente, dirección, presupuesto e IVA.
+  RF02 Registrar colaboradores con puesto y sueldo diario o mensual, con
+       fecha de vigencia.
+  RF03 Asignar un colaborador a una o varias obras a la vez.
+  RF04 Pasar lista por día con fracciones (completo, 3/4, 1/2, falta), una
+       jornada máxima por persona por día.
+  RF05 Calcular la raya semanal (lunes a domingo): días x sueldo vigente +
+       destajos - anticipos - descuentos.
+  RF06 Registrar destajos individuales y por cuadrilla (bolsa repartida en
+       porcentajes).
+  RF07 Registrar movimientos de caja por obra con comprobante y ligarlos a
+       una partida del presupuesto.
+  RF08 Importar un estado de cuenta bancario (Excel/CSV) detectando
+       duplicados.
+  RF09 Crear cotizaciones con secciones, partidas, catálogo, IVA y
+       descuento; manejar sus estados y convertirlas en obra.
+  RF10 Generar PDF de cotización, nómina, caja y estado de cuenta con logo,
+       color y texto final configurables.
+  RF11 Proyectar la raya de las semanas siguientes sin una fórmula
+       distinta a la real.
+  RF12 Registrar notas de trato con socios, con saldo sugerido y editable.
+  RF13 Mostrar al cliente su estado de cuenta, sin las salidas internas.
+  RF14 Invitar usuarios con un rol y limitar lo que cada rol ve y hace.
+  RF15 Prender y apagar módulos por empresa sin perder datos.
+  RF16 Resumen con saldo por obra, flujo del periodo y distribución del
+       gasto.
+
+P7. ¿Cuáles son los requisitos no funcionales?
+----------------------------------------------
+  RNF01 Sin conexión: todo lo que se captura en campo funciona sin señal y
+        se sube después, sin perder nada.
+  RNF02 Seguridad: aislamiento entre empresas en la base de datos (RLS); el
+        permiso lo decide el servidor, no la pantalla.
+  RNF03 Paridad: el móvil y la web dan el mismo número para el mismo cálculo
+        de dinero, verificado con pruebas.
+  RNF04 Accesibilidad: contraste AA (se usa al sol), botones de 48 dp
+        mínimo (se usa con guantes), lector de pantalla.
+  RNF05 Lenguaje de obra: "lo que se hizo esta semana", no "registro de
+        avance físico".
+  RNF06 Fechas en hora de México; moneda y formato es_MX.
+  RNF07 Rendimiento en teléfonos Android de gama baja.
+  RNF08 Errores comprensibles: nunca mostrar mensajes técnicos crudos al
+        usuario de campo.
+  RNF09 Historial intacto: cambiar un sueldo o un precio no altera
+        documentos ya emitidos.
+  RNF10 Monitoreo de errores en producción (Sentry).
+
+P8. ¿Qué restricciones hay?
+---------------------------
+  - Presupuesto y equipo pequeños: un solo desarrollador.
+  - Desarrollo en Windows sin Mac: el iPhone se atiende con la web instalada
+    (PWA) y con compilación de iOS en la nube.
+  - La mayoría de los trabajadores son informales: no se puede depender de
+    datos fiscales.
+  - Algunas librerías del móvil están fijadas en una versión porque subirlas
+    rompe la importación de Excel.
+
+P9. ¿Qué supuestos y dependencias hay?
+--------------------------------------
+  - El dueño captura o valida la información; el sistema no sustituye su
+    criterio en montos.
+  - Supabase y Vercel están disponibles como servicios en la nube.
+  - Existe al menos una obra real para probar cada fase antes de avanzar.
+  - Para el módulo de cumplimiento se necesita un contador que valide los
+    formatos de SIROC, REPSE e ICSOE.
+
+P10. ¿Cuáles son los riesgos y cómo se mitigan?
+-----------------------------------------------
+  R1 Conflictos de sincronización (dos personas editan lo mismo sin señal).
+     -> Pantalla de conflictos con opciones claras; una jornada por persona
+        por día validada en el servidor.
+  R2 Diferencias de cálculo entre web y móvil.
+     -> Un solo calculador por plataforma y pruebas de paridad.
+  R3 Fuga de datos entre empresas.
+     -> RLS en todas las tablas y pruebas de aislamiento.
+  R4 Que el usuario de campo no adopte la app por complicada.
+     -> Módulos apagables, roles, lenguaje de obra, auditoría de UX.
+  R5 Pérdida de datos al cambiar de cuenta o desinstalar.
+     -> Aviso de cambios sin subir antes de cerrar sesión; respaldo JSON/ZIP.
+  R6 El móvil se queda atrás de la web.
+     -> El móvil oculta lo que aún no implementa ("disponible en la web").
+
+P11. ¿Cuáles son los criterios de aceptación?
+---------------------------------------------
+  CA1 La raya de una semana de prueba coincide al peso con el Excel del
+      cliente.
+  CA2 Se pasa lista en modo avión, se reconecta y los datos aparecen en la
+      web sin duplicados.
+  CA3 Un usuario de la empresa A no puede leer ningún dato de la empresa B.
+  CA4 El cliente entra al portal y ve su estado de cuenta, pero no las
+      salidas internas de la obra.
+  CA5 Subir un sueldo no cambia la raya de semanas anteriores.
+  CA6 Los PDF salen con el logo y el texto final de la empresa.
+  CA7 Apagar y volver a prender un módulo conserva todos sus datos.
+  CA8 La suite de pruebas pasa y el análisis estático no reporta errores
+      antes de cada publicación.
+
+P12. ¿Cómo se entrega?
+----------------------
+  Entregas por fases, cada una cerrada en producción antes de abrir la
+  siguiente, y probada en una obra real:
+
+  Fase 1  Núcleo móvil sin conexión ..................... entregada
+  Fase 2  Nube, web de oficina, portal y roles .......... entregada
+  Fase 3  Módulos de constructora (F0-F7) en la web ..... entregada
+  Fase 4  UX del móvil:
+            A (errores, cambio de cuenta) ............... entregada (1.5.1)
+            B (nombres, fechas, ayuda) .................. pendiente
+            C (navegación por categorías, caja, tableta)  pendiente
+  Fase 5  Llevar al móvil los módulos que se capturan en campo, empezando
+          por tesorería, compras y estimaciones ......... pendiente
+
+  Cada entrega del móvil se publica como APK en GitHub; la web se despliega
+  en Vercel; las migraciones se aplican en Supabase antes del despliegue.
+
+
+===============================================================================
+ PARTE 4. TRAZABILIDAD (lo pedido contra lo construido)
+===============================================================================
+
+  Lo que pidió el cliente               Cómo quedó                     Estado
+  ------------------------------------  -----------------------------  ---------
+  Sacar la raya rápido y sin errores    Pase de lista + nómina semanal  Hecho
+                                        + destajo por cuadrilla
+  Que no cambie la raya vieja           Sueldo con vigencia por periodo Hecho
+  Funcionar sin señal                   Drift local + sincronización    Hecho
+  Saber el dinero de cada obra          Caja, comprobantes, importar    Hecho
+                                        estado de cuenta, resumen
+  Saber si la obra deja ganancia        Utilidad por obra               Web
+  Cotizar rápido y profesional          Catálogo, clave automática, PDF Hecho
+  Que el cliente vea su obra            Portal /cliente                 Hecho
+  Cobrar los extras                     Extras con aprobación           Web
+  Tratos de palabra con maestros        Notas de trato + subcontratos   Hecho/Web
+  Cabos que no vean de más              Roles + módulos apagables       Hecho
+  Usar iPhone sin tienda de apps        PWA /campo                      Hecho
+  Evidencia con fotos                   Bitácora                        Hecho
+  Material, estimaciones, IMSS          Módulos F2, F3, F5              Web
+
+  "Web" = existe en la web; en el móvil aparece como "disponible en la web".
+
+
+===============================================================================
+ PARTE 5. DECISIONES ABIERTAS PARA EL CLIENTE
+===============================================================================
+
+  D1 ¿Los módulos se van a cobrar (plan básico y plan completo)? El sistema
+     ya lo permite; falta decidir precio y copy de la página de inicio.
+  D2 ¿Qué módulo de campo pasa primero al móvil después de tesorería:
+     compras o estimaciones?
+  D3 Al dar de alta un puesto, ¿se pide si el pago es semanal o mensual,
+     igual que en el colaborador?
+  D4 ¿Se integra el rol contador a la proyección de nómina?
+  D5 ¿Hay un contador que valide los formatos de cumplimiento (SIROC,
+     REPSE, ICSOE)?
+  D6 Nombre comercial definitivo del producto (pendiente de comprar
+     dominio).
+
+===============================================================================
+ FIN DEL DOCUMENTO
+===============================================================================
