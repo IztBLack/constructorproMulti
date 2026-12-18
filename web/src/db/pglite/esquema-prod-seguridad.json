@@ -1,5 +1,5 @@
 {
-  "_nota": "Foto de producción (2026-09-28), solo metadatos: quién tiene EXECUTE (anon/authenticated) en cada función de public, policies de public y storage, triggers de public según information_schema.triggers (no lista los de TRUNCATE) y RLS por tabla. Ver web/src/db/esquema-prod.test.ts.",
+  "_nota": "Foto de producción (2026-12-17), solo metadatos: quién tiene EXECUTE (anon/authenticated) en cada función de public, policies de public y storage, triggers de public según information_schema.triggers (no lista los de TRUNCATE) y RLS por tabla. Ver web/src/db/esquema-prod.test.ts.",
   "funciones": {
     "_aprobacion_suficiente(p_empresa uuid, p_tipo text, p_objeto uuid, p_monto numeric)": {
       "execute": [],
@@ -593,6 +593,12 @@
       "definer": true
     },
     "invitar_usuario(p_nombre text, p_rol text)": {
+      "execute": [
+        "authenticated"
+      ],
+      "definer": true
+    },
+    "iva_obras(p_obra_ids uuid[])": {
       "execute": [
         "authenticated"
       ],
@@ -1787,6 +1793,82 @@
         ]
       },
       "incidente_salud_update": {
+        "cmd": "UPDATE",
+        "roles": [
+          "public"
+        ]
+      }
+    },
+    "public.lista_material": {
+      "lista_material_insert": {
+        "cmd": "INSERT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_read": {
+        "cmd": "SELECT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_residente_insert": {
+        "cmd": "INSERT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_residente_read": {
+        "cmd": "SELECT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_residente_update": {
+        "cmd": "UPDATE",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_update": {
+        "cmd": "UPDATE",
+        "roles": [
+          "public"
+        ]
+      }
+    },
+    "public.lista_material_renglon": {
+      "lista_material_renglon_insert": {
+        "cmd": "INSERT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_renglon_read": {
+        "cmd": "SELECT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_renglon_residente_insert": {
+        "cmd": "INSERT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_renglon_residente_read": {
+        "cmd": "SELECT",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_renglon_residente_update": {
+        "cmd": "UPDATE",
+        "roles": [
+          "public"
+        ]
+      },
+      "lista_material_renglon_update": {
         "cmd": "UPDATE",
         "roles": [
           "public"
@@ -3684,6 +3766,12 @@
       "trg_incidente_salud_borrado",
       "trg_srv_upd"
     ],
+    "lista_material": [
+      "trg_srv_upd"
+    ],
+    "lista_material_renglon": [
+      "trg_srv_upd"
+    ],
     "material_movimiento": [
       "trg_material_movimiento_sellos",
       "trg_srv_upd"
@@ -3875,6 +3963,8 @@
     "incidente": true,
     "incidente_salud": true,
     "intentos_canje": true,
+    "lista_material": true,
+    "lista_material_renglon": true,
     "material_movimiento": true,
     "materiales": true,
     "movimientos": true,
