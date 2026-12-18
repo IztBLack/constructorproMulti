@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/legacy.dart'; // StateProvider
 
 import '../core/db/app_database.dart';
 import '../core/settings/settings_provider.dart'; // sharedPreferencesProvider
+import '../domain/logic/cambio_cuadrilla_service.dart';
 import '../domain/logic/movimiento_colaborador_service.dart';
 import 'backup/backup_service.dart';
 import 'maintenance_repository.dart';
@@ -328,7 +329,11 @@ final movimientoColaboradorServiceProvider =
           ref.watch(colaboradorRepositoryProvider),
           ref.watch(asistenciaRepositoryProvider),
           ref.watch(databaseProvider),
+          ref.watch(cuadrillaRepositoryProvider),
         ));
+
+final cambioCuadrillaServiceProvider = Provider<CambioCuadrillaService>((ref) =>
+    CambioCuadrillaService(ref.watch(databaseProvider), ref.watch(cuadrillaRepositoryProvider)));
 
 final destajosRangoProvider =
     StreamProvider.family<List<Destajo>, RangoObra>((ref, r) =>
