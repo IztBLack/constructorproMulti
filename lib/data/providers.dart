@@ -19,6 +19,7 @@ import 'repositories_cotizacion.dart';
 import 'repositories_lista_material.dart';
 import 'repositories_nota_obra.dart';
 import 'repositories_bitacora.dart';
+import 'repositories_proyeccion.dart';
 import '../core/storage/fotos_bitacora_storage.dart';
 
 /// Pestañas del shell inferior, en su orden. Se guardan por NOMBRE y no por
@@ -204,6 +205,15 @@ final fotosBitacoraStorageProvider =
 final bitacoraRepositoryProvider = Provider<BitacoraRepository>((ref) =>
     BitacoraRepository(ref.watch(databaseProvider),
         ref.watch(fotosBitacoraStorageProvider)));
+
+/// Proyecciones de nómina guardadas con nombre (esquema local v17, Supabase 0051).
+final proyeccionRepositoryProvider = Provider<ProyeccionRepository>(
+    (ref) => ProyeccionRepository(ref.watch(databaseProvider)));
+
+/// La lista de proyecciones guardadas, la más reciente primero.
+final proyeccionesGuardadasProvider =
+    StreamProvider<List<ProyeccionGuardadaRow>>(
+        (ref) => ref.watch(proyeccionRepositoryProvider).watchTodas());
 
 // ---------------- Streams ----------------
 final obrasProvider = StreamProvider<List<Obra>>(
