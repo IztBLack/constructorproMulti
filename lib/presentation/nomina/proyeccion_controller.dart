@@ -103,6 +103,32 @@ class SesionNotifier extends Notifier<SesionProyeccion> {
     ref.read(proyeccionEstadoProvider.notifier).reiniciar();
   }
 
+  /// Va a otra semana. SUELTA la proyección abierta: el escenario se vuelve a
+  /// sembrar, y si la sesión siguiera atada a la fila, «Guardar» reemplazaría lo
+  /// guardado por la siembra de la semana nueva.
+  void irASemana(int lunesMillis) {
+    if (lunesMillis == ref.read(semanaProyeccionProvider)) return;
+    state = const SesionProyeccion();
+    ref.read(semanaProyeccionProvider.notifier).state = lunesMillis;
+  }
+
+  /// Pasa a [colaboradorId] la plaza ya contratada, también en la fila guardada.
+  ///
+  /// En la fila se toca SOLO eso, no los demás cambios sin guardar: si se quedara
+  /// la plaza, al reabrir se podría dar de alta otra vez a la misma persona.
+  Future<void> plazaContratada(String plazaId, String colaboradorId) async {
+    ref
+        .read(proyeccionEstadoProvider.notifier)
+        .sustituirPlazaPorColaborador(plazaId, colaboradorId);
+    final id = state.id;
+    if (id == null) return;
+    final fila = await _repo.buscar(id);
+    final guardado = fila == null ? null : escenarioDe(fila);
+    if (guardado == null || !guardado.plazas.containsKey(plazaId)) return;
+    await _repo.actualizar(
+        id: id, estado: guardado.conPlazaContratada(plazaId, colaboradorId));
+  }
+
   /// Abre una proyección guardada.
   ///
   /// El orden importa: primero la semana y el filtro de obra —que reconstruyen
@@ -151,6 +177,7 @@ class SesionNotifier extends Notifier<SesionProyeccion> {
     String? nombre,
     ({double total, int personas})? foto,
   }) async {
+    if (state.soloLectura) return;
     final estado = ref.read(proyeccionEstadoProvider);
     final obraFiltro = ref.read(obraFiltroProyeccionProvider) ?? '';
     final total = foto?.total ?? 0;
@@ -517,41 +544,7 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
   /// colaborador, y dejarlo también como override del escenario haría que
   /// cambiarlo en la ficha no se reflejara aquí.
   void sustituirPlazaPorColaborador(String plazaId, String colaboradorId) {
-    final s = state;
-    if (!s.plazas.containsKey(plazaId)) return;
-
-    // Todas las llaves del escenario son `colaboradorId`, así que basta con
-    // parametrizar el VALOR: sin casts genéricos que puedan reventar en
-    // tiempo de ejecución.
-    Map<String, V> renombrar<V>(Map<String, V> mapa) {
-      final valor = mapa[plazaId];
-      if (valor == null) return mapa;
-      return {...mapa}
-        ..remove(plazaId)
-        ..[colaboradorId] = valor;
-    }
-
-    _escribir(s.copyWith(
-      participantes: [
-        for (final id in s.participantes) id == plazaId ? colaboradorId : id,
-      ],
-      diasProyectados: renombrar(s.diasProyectados),
-      obraPorDia: renombrar(s.obraPorDia),
-      destajoEstimado: renombrar(s.destajoEstimado),
-      // El diario se queda mientras dure este escenario, para que el total no
-      // brinque en el momento del alta; el sueldo capturado se va porque ya
-      // vive en la ficha.
-      salarioOverride: renombrar(s.salarioOverride),
-      sueldoOverride: {...s.sueldoOverride}..remove(plazaId),
-      plazas: {...s.plazas}..remove(plazaId),
-      ajustes: [
-        for (final a in s.ajustes)
-          if (a.destino == DestinoAjuste.colaborador && a.destinoId == plazaId)
-            a.copyWith(destinoId: colaboradorId)
-          else
-            a,
-      ],
-    ));
+    _escribir(state.conPlazaContratada(plazaId, colaboradorId));
   }
 
   /// Guarda el sueldo capturado de alguien; `null` lo devuelve al del puesto.
@@ -599,8 +592,9 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
 
   // ── Montos ───────────────────────────────────────────────────────────────
 
-  void setSalario(String colaboradorId, double? salario) =>
-      _escribir(state.conSalario(colaboradorId, salario));
+  void setSalario(String colaboradorId, double? salario, {int? diasSemana}) =>
+      _escribir(
+          state.conSalario(colaboradorId, salario, diasSemana: diasSemana));
 
   void setDestajo(String colaboradorId, double monto) =>
       _escribir(state.conDestajo(colaboradorId, monto));

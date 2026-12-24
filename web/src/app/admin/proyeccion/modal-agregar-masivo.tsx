@@ -25,7 +25,6 @@ interface Props {
   /// Obra que se aplicará a lo que se agregue; la del filtro, si hay.
   obraSugerida: string | null;
   /// Días que se le ponen a cada quien al entrar.
-  diasPorDefecto: number[];
   onAplicar: (params: {
     personas: string[];
     plazas: RenglonPlaza[];
@@ -51,7 +50,7 @@ const SUELDO_NUEVO: SueldoProyectado = {
 ///
 /// Espeja `agregar_masivo_sheet.dart` del móvil.
 export function ModalAgregarMasivo(props: Props) {
-  const { colaboradores, puestos, participantes, obras, diasPorDefecto } = props;
+  const { colaboradores, puestos, participantes, obras } = props;
 
   const [pestana, setPestana] = useState<'equipo' | 'plazas'>('equipo');
   const [elegidos, setElegidos] = useState<Set<string>>(new Set());
@@ -86,22 +85,21 @@ export function ModalAgregarMasivo(props: Props) {
   /// Cuánto sube la raya con lo que hay en el carrito. Se calcula con el mismo
   /// diario que consumirá el cálculo, no con una aproximación.
   const subida = useMemo(() => {
-    const dias = diasPorDefecto.length;
     let total = 0;
     for (const id of elegidos) {
       const c = colaboradores.find((x) => x.id === id);
       if (!c) continue;
       const diario =
         c.salario_personalizado ?? puestoPorId[c.puesto_id ?? '']?.salario_dia_default ?? 0;
-      total += diario * dias;
+      total += diario * Math.min(Math.max(c.dias_semana ?? 6, 1), 7);
     }
     for (const r of renglones) {
       const diario =
         salarioDiarioDesdePeriodo(r.sueldo.monto, r.sueldo.periodo, r.sueldo.diasSemana) ?? 0;
-      total += diario * dias * Math.max(0, r.cuantas);
+      total += diario * r.sueldo.diasSemana * Math.max(0, r.cuantas);
     }
     return total;
-  }, [elegidos, renglones, colaboradores, puestoPorId, diasPorDefecto]);
+  }, [elegidos, renglones, colaboradores, puestoPorId]);
 
   const cuantos =
     elegidos.size + renglones.reduce((a, r) => a + Math.max(0, r.cuantas), 0);

@@ -313,8 +313,9 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
             // «Ir a la semana actual» tira el escenario igual que un chevrón:
             // pregunta lo mismo.
             if (v == 'hoy' && await _confirmarCambioDeSemana()) {
-              ref.read(semanaProyeccionProvider.notifier).state =
-                  lunesDeLaSemana(DateTime.now());
+              ref
+                  .read(sesionProyeccionProvider.notifier)
+                  .irASemana(lunesDeLaSemana(DateTime.now()));
             }
             if (v == 'reiniciar') _confirmarReinicio();
             if (v == 'guardadas' && context.mounted) {
@@ -365,9 +366,9 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     final actual = ref.read(semanaProyeccionProvider);
     final lunes = DateTime.fromMillisecondsSinceEpoch(actual);
-    ref.read(semanaProyeccionProvider.notifier).state =
+    ref.read(sesionProyeccionProvider.notifier).irASemana(
         DateTime(lunes.year, lunes.month, lunes.day + 7 * direccion)
-            .millisecondsSinceEpoch;
+            .millisecondsSinceEpoch);
   }
 
   /// `true` si se puede tirar el escenario: o no había nada armado, o el
@@ -380,7 +381,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
         title: const Text('¿Cambiar de semana?'),
         content: const Text(
             'Se pierde lo que armaste en esta semana: los días, los salarios, '
-            'los destajos y los ajustes. La proyección no se guarda.'),
+            'los destajos y los ajustes. Si lo quieres conservar, guárdalo antes.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -413,7 +414,9 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       ),
     );
     if (ok == true && mounted) {
-      ref.read(proyeccionEstadoProvider.notifier).reiniciar();
+      // `nueva()` y no `reiniciar()` a secas: también suelta la guardada, para
+      // que «Guardar» no la reemplace por el escenario vacío.
+      ref.read(sesionProyeccionProvider.notifier).nueva();
     }
   }
 
@@ -782,7 +785,7 @@ class _AvisoPlazas extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Incluye ${cuantas == 1 ? '1 plaza' : '\$cuantas plazas'} '
+              'Incluye ${cuantas == 1 ? '1 plaza' : '$cuantas plazas'} '
               'todavía sin contratar por ${Fmt.money(monto)}. '
               'Sin ellas la raya es de ${Fmt.money(total - monto)}.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1578,7 +1581,12 @@ class _MenuRenglon extends ConsumerWidget {
                   'proyección. No cambia su sueldo en el catálogo.',
               inicial: renglon.salarioDia,
             );
-            if (monto != null) notifier.setSalario(renglon.colaborador.id, monto);
+            if (monto != null) {
+              final id = renglon.colaborador.id;
+              notifier.setSalario(id, monto,
+                  diasSemana:
+                      ref.read(proyeccionVistaProvider).diasPorColaborador[id]);
+            }
           case 'quitar':
             // Se guarda el escenario COMPLETO antes de quitar: deshacer tiene
             // que devolver también sus días, su salario y sus ajustes.
@@ -1791,7 +1799,7 @@ class _PieTotales extends StatelessWidget {
             width: anchos.subtotal,
             child: Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: Text(Fmt.money(resultado.total),
+              child: Text(Fmt.money(redondeada.total.mostrado),
                   textAlign: TextAlign.right,
                   style: t.titleSmall?.copyWith(
                       fontWeight: FontWeight.bold,

@@ -414,7 +414,20 @@ export function obraBaseEfectiva(
   estado: ProyeccionEstado,
   obraPorColaborador: Record<string, string>,
 ): Record<string, string> {
-  return { ...obraPorColaborador, ...estado.obraBase };
+  const dePlazas: Record<string, string> = {};
+  // El móvil guarda la obra de una plaza SOLO en su ficha, no en `obraBase`.
+  for (const p of Object.values(estado.plazas)) if (p.obraId) dePlazas[p.id] = p.obraId;
+  return { ...obraPorColaborador, ...dePlazas, ...estado.obraBase };
+}
+
+/// La cuadrilla de cada quien, con la que traen las plazas en su ficha.
+export function cuadrillaEfectiva(
+  estado: ProyeccionEstado,
+  cuadrillaPorColaborador: Record<string, string>,
+): Record<string, string> {
+  const mapa = { ...cuadrillaPorColaborador };
+  for (const p of Object.values(estado.plazas)) if (p.cuadrillaId) mapa[p.id] = p.cuadrillaId;
+  return mapa;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

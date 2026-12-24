@@ -1,10 +1,10 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/db/app_database.dart' as db;
 import '../../core/format/format.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/sync/rol_provider.dart' show puedeEditarSueldosProvider;
 import '../../data/providers.dart';
 import '../../domain/logic/proyeccion_nomina.dart';
 import '../common/app_snackbar.dart';
@@ -94,6 +94,12 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     final vista = ref.read(proyeccionVistaProvider);
     return {for (final p in vista.puestos) p.id: p};
   }
+
+  static SueldoProyectado _sueldoDelPuesto(db.Puesto p) => SueldoProyectado(
+        periodo: PeriodoPago.semanal,
+        monto: p.salarioDiaDefault * 6,
+        diasSemana: 6,
+      );
 
   String _nombrePuesto(String? id) =>
       _puestoPorId[id ?? '']?.nombre ?? 'Sin puesto';
@@ -235,20 +241,33 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
   /// de puestos. Solo aparece si alguno DIFIERE del que el puesto ya tenía: un
   /// diálogo que sale siempre se contesta sin leer, y entonces deja de proteger.
   Future<void> _ofrecerGuardarEnPuestos(BuildContext anfitrion) async {
+    // Todo lo de `ref` se lee ANTES del primer await: la hoja ya se está
+    // cerrando y después ya no se puede usar.
+    if (!ref.read(puedeEditarSueldosProvider)) return;
+    final repo = ref.read(puestoRepositoryProvider);
     final puestos = _puestoPorId;
     final cambios = <String, double>{};
+    // Dos renglones del mismo puesto con sueldos distintos: no hay «el» sueldo
+    // del puesto, así que ese no se ofrece.
+    final ambiguos = <String>{};
 
+    final actuales = <String, double>{};
     void anotar(String? puestoId, SueldoProyectado? sueldo) {
       final diario = sueldo?.salarioDia;
       if (puestoId == null || diario == null || diario <= 0) return;
       final actual = puestos[puestoId]?.salarioDiaDefault ?? 0;
-      if ((actual - diario).abs() >= 0.01) cambios[puestoId] = diario;
+      final previo = cambios[puestoId];
+      if (previo != null && previo != diario) ambiguos.add(puestoId);
+      cambios[puestoId] = diario;
+      actuales[puestoId] = actual;
     }
 
     _sueldoPorPuesto.forEach(anotar);
     for (final r in _plazas) {
       anotar(r.puestoId, r.sueldo);
     }
+    cambios.removeWhere((id, diario) =>
+        ambiguos.contains(id) || (actuales[id]! - diario).abs() < 0.01);
     if (cambios.isEmpty || !anfitrion.mounted) return;
 
     final guardar = await showDialog<bool>(
@@ -261,8 +280,8 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
           children: [
             const Text(
                 'La proyección ya funciona sin guardar nada. Si los guardas, '
-                'quedan como el sueldo que se propone la próxima vez que se dé '
-                'de alta a alguien de ese puesto.'),
+                'cambia el sueldo del puesto: la nómina de quienes no tienen '
+                'sueldo propio se calculará con el nuevo.'),
             const SizedBox(height: 12),
             for (final e in cambios.entries)
               Padding(
@@ -296,12 +315,8 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     );
 
     if (guardar != true) return;
-    final repo = ref.read(puestoRepositoryProvider);
     for (final e in cambios.entries) {
-      await repo.upsert(db.PuestosCompanion(
-        id: Value(e.key),
-        salarioDiaDefault: Value(e.value),
-      ));
+      await repo.setSalarioDia(e.key, e.value);
     }
     if (anfitrion.mounted) {
       showAppSnack(anfitrion, 'Sueldos guardados en el catálogo de puestos.');
@@ -626,11 +641,7 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
                 ? null
                 : () => setState(() => _plazas.add(_RenglonPlaza(
                       puestoId: vista.puestos.first.id,
-                      sueldo: SueldoProyectado(
-                        periodo: PeriodoPago.semanal,
-                        monto: vista.puestos.first.salarioDiaDefault * 6,
-                        diasSemana: 6,
-                      ),
+                      sueldo: _sueldoDelPuesto(vista.puestos.first),
                     ))),
           ),
         ),
@@ -709,6 +720,9 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     final semanal = diario * (sueldo?.diasSemana ?? 0) * r.cantidad;
 
     return Container(
+      // Por identidad y no por índice: al quitar un renglón, los campos del
+      // siguiente se quedarían enseñando los datos del que se fue.
+      key: ObjectKey(r),
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
@@ -730,7 +744,12 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
                       .map((p) =>
                           DropdownMenuItem(value: p.id, child: Text(p.nombre)))
                       .toList(),
-                  onChanged: (v) => setState(() => r.puestoId = v),
+                  onChanged: (v) => setState(() {
+                    if (v == null || v == r.puestoId) return;
+                    r.puestoId = v;
+                    r.sueldo = _sueldoDelPuesto(
+                        vista.puestos.firstWhere((p) => p.id == v));
+                  }),
                 ),
               ),
               const SizedBox(width: 10),
@@ -747,7 +766,7 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
           ),
           const SizedBox(height: 8),
           SueldoEditor(
-            key: ValueKey('plaza-$i-${r.puestoId}'),
+            key: ValueKey(r.puestoId),
             valor: sueldo,
             compacto: true,
             onCambio: (s) => setState(() => r.sueldo = s),

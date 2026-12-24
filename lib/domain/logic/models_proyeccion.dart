@@ -697,10 +697,77 @@ class ProyeccionEstado {
   /// ¿Este participante es una plaza y no una persona dada de alta?
   bool esPlazaDelEscenario(String id) => plazas.containsKey(id);
 
-    ProyeccionEstado conSalario(String colaboradorId, double? salario) {
-    final mapa = {...salarioOverride};
-    salario == null ? mapa.remove(colaboradorId) : mapa[colaboradorId] = salario;
-    return copyWith(salarioOverride: mapa);
+  /// Cambia el salario POR DÍA. Mueve también el sueldo capturado (y la ficha de
+  /// la plaza) a su equivalente semanal: si se quedara el viejo, la tabla
+  /// cobraría un monto y «Guardar en su ficha» o «Darla de alta» escribirían otro.
+  ProyeccionEstado conSalario(String colaboradorId, double? salario,
+      {int? diasSemana}) {
+    if (salario == null || salario <= 0) {
+      final mapa = {...salarioOverride};
+      salario == null
+          ? mapa.remove(colaboradorId)
+          : mapa[colaboradorId] = salario;
+      final plaza = plazas[colaboradorId];
+      return copyWith(
+        salarioOverride: mapa,
+        sueldoOverride: {...sueldoOverride}..remove(colaboradorId),
+        plazas: plaza == null || salario == null
+            ? plazas
+            : {
+                ...plazas,
+                colaboradorId:
+                    plaza.copyWith(sueldo: plaza.sueldo.copyWith(monto: 0)),
+              },
+      );
+    }
+    final dias = sueldoOverride[colaboradorId]?.diasSemana ?? diasSemana ?? 6;
+    return conSueldo(
+      colaboradorId,
+      SueldoProyectado(
+        periodo: PeriodoPago.semanal,
+        monto: salario * dias,
+        diasSemana: dias,
+      ),
+    );
+  }
+
+  /// La plaza [plazaId] ya es una persona: cambia su id por el del colaborador
+  /// en todo el escenario, conservando días, préstamos y ajustes.
+  ///
+  /// El sueldo capturado se BORRA a propósito: ya quedó en la ficha, y dejarlo
+  /// como override haría que cambiarlo allá no se reflejara aquí.
+  ProyeccionEstado conPlazaContratada(String plazaId, String colaboradorId) {
+    if (!plazas.containsKey(plazaId)) return this;
+
+    Map<String, V> renombrar<V>(Map<String, V> mapa) {
+      final valor = mapa[plazaId];
+      if (valor == null) return mapa;
+      return {...mapa}
+        ..remove(plazaId)
+        ..[colaboradorId] = valor;
+    }
+
+    return copyWith(
+      participantes: [
+        for (final id in participantes) id == plazaId ? colaboradorId : id,
+      ],
+      diasProyectados: renombrar(diasProyectados),
+      obraPorDia: renombrar(obraPorDia),
+      obraBase: renombrar(obraBase),
+      destajoEstimado: renombrar(destajoEstimado),
+      // El diario se queda mientras dure este escenario, para que el total no
+      // brinque en el momento del alta.
+      salarioOverride: renombrar(salarioOverride),
+      sueldoOverride: {...sueldoOverride}..remove(plazaId),
+      plazas: {...plazas}..remove(plazaId),
+      ajustes: [
+        for (final a in ajustes)
+          if (a.destino == DestinoAjuste.colaborador && a.destinoId == plazaId)
+            a.copyWith(destinoId: colaboradorId)
+          else
+            a,
+      ],
+    );
   }
 
   ProyeccionEstado conDestajo(String colaboradorId, double monto) => copyWith(

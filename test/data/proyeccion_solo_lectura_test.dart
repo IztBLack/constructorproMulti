@@ -1,8 +1,11 @@
 import 'package:constructorpro/core/db/app_database.dart';
+import 'package:constructorpro/core/sync/rol_provider.dart';
 import 'package:constructorpro/core/settings/settings_provider.dart';
 import 'package:constructorpro/data/providers.dart';
+import 'package:constructorpro/data/repositories_proyeccion.dart';
 import 'package:constructorpro/domain/logic/proyeccion_nomina.dart';
 import 'package:constructorpro/presentation/nomina/proyeccion_controller.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -330,5 +333,127 @@ void main() {
     expect(container.read(sesionProyeccionProvider).tieneArchivo, isFalse);
     expect(estado().participantes, ['c1'],
         reason: 'para poder volver a guardarla si fue un error');
+  });
+
+  group('La guardada no se pisa', () {
+    final lunes = DateTime(2026, 8, 24).millisecondsSinceEpoch;
+
+    Future<String> abrirGuardada({required bool soloLectura}) async {
+      final repo = container.read(proyeccionRepositoryProvider);
+      final id = await repo.crear(
+          nombre: 'Buena',
+          estado:
+              ProyeccionEstado(lunesMillis: lunes, participantes: const ['c1']));
+      container
+          .read(sesionProyeccionProvider.notifier)
+          .abrir((await repo.buscar(id))!, soloLectura: soloLectura);
+      return id;
+    }
+
+    test('cambiar de semana y guardar crea otra, no reemplaza la abierta',
+        () async {
+      final id = await abrirGuardada(soloLectura: false);
+      final sesion = container.read(sesionProyeccionProvider.notifier);
+
+      sesion.irASemana(DateTime(2026, 8, 31).millisecondsSinceEpoch);
+      expect(container.read(sesionProyeccionProvider).tieneArchivo, isFalse);
+      await sesion.guardar(nombre: 'Otra');
+
+      final repo = container.read(proyeccionRepositoryProvider);
+      final buena = escenarioDe((await repo.buscar(id))!)!;
+      expect(buena.lunesMillis, lunes);
+      expect(buena.participantes, ['c1']);
+    });
+
+    test('abierta para consultar, guardar no escribe', () async {
+      final id = await abrirGuardada(soloLectura: true);
+      final repo = container.read(proyeccionRepositoryProvider);
+      final antes = (await repo.buscar(id))!.updatedAt;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await container
+          .read(sesionProyeccionProvider.notifier)
+          .guardar(foto: (total: 9, personas: 9));
+      expect((await repo.buscar(id))!.updatedAt, antes);
+      expect(container.read(sesionProyeccionProvider).soloLectura, isTrue);
+    });
+
+    test('contratar una plaza la cambia también en la fila, sin guardar lo demás',
+        () async {
+      final id = await abrirGuardada(soloLectura: false);
+      final sesion = container.read(sesionProyeccionProvider.notifier);
+      final plaza = notifier()
+          .agregarPlazas(
+            puestoId: 'pM',
+            puestoNombre: 'Maestro',
+            cuantas: 1,
+            sueldo: const SueldoProyectado(
+                periodo: PeriodoPago.semanal, monto: 3600, diasSemana: 6),
+          )
+          .single;
+      await sesion.guardar();
+      notifier().agregar('sinGuardar');
+
+      await sesion.plazaContratada(plaza.id, 'nuevo');
+
+      expect(estado().participantes, ['c1', 'nuevo', 'sinGuardar']);
+      final repo = container.read(proyeccionRepositoryProvider);
+      final fila = escenarioDe((await repo.buscar(id))!)!;
+      expect(fila.participantes, ['c1', 'nuevo']);
+      expect(fila.plazas, isEmpty);
+    });
+  });
+
+  test('el diario del menú no deja un sueldo viejo que se escriba en la ficha',
+      () {
+    notifier().agregar('c1');
+    notifier().setSueldo(
+        'c1',
+        const SueldoProyectado(
+            periodo: PeriodoPago.semanal, monto: 3000, diasSemana: 5));
+    notifier().setSalario('c1', 700);
+    expect(estado().salarioOverride['c1'], 700);
+    expect(estado().sueldoDe('c1')!.salarioDia, 700);
+    expect(estado().sueldoDe('c1')!.diasSemana, 5);
+    notifier().setSalario('c1', 0);
+    expect(estado().salarioOverride['c1'], 0);
+    expect(estado().sueldoDe('c1'), isNull);
+  });
+
+  test('una fila con un valor de otro tipo no truena al abrir', () async {
+    final repo = container.read(proyeccionRepositoryProvider);
+    final id = await repo.crear(nombre: 'x', estado: estado());
+    final fila = (await repo.buscar(id))!.copyWith(escenario: '{"lunes":"x"}');
+    expect(() => escenarioDe(fila), returnsNormally);
+  });
+
+  test('guardar el sueldo de un puesto conserva su nombre', () async {
+    await db.into(db.puestos).insert(PuestosCompanion.insert(
+        id: 'pM', nombre: 'Maestro', salarioDiaDefault: const Value(500)));
+    await container.read(puestoRepositoryProvider).setSalarioDia('pM', 650);
+    final p = await db.select(db.puestos).getSingle();
+    expect((p.nombre, p.salarioDiaDefault), ('Maestro', 650));
+  });
+
+  test('dar de alta una plaza conserva su cuadrilla', () async {
+    final id = await container.read(colaboradorRepositoryProvider).crearDesdePlaza(
+          nombre: 'Ana',
+          puestoId: 'pM',
+          salarioDia: 600,
+          periodo: PeriodoPago.semanal,
+          montoPeriodo: 3600,
+          diasSemana: 6,
+          cuadrillaId: 'q1',
+        );
+    final m = await db.select(db.cuadrillaMiembro).getSingle();
+    expect((m.cuadrillaId, m.colaboradorId, m.fechaSalida), ('q1', id, null));
+  });
+
+  test('solo admin y supervisor escriben sueldos y proyecciones', () {
+    for (final rol in [null, '', 'admin', 'supervisor']) {
+      expect(puedeEditarSueldosSegunRol(rol), isTrue, reason: '$rol');
+    }
+    for (final rol in ['contador', 'residente', 'colaborador', 'compras']) {
+      expect(puedeEditarSueldosSegunRol(rol), isFalse, reason: rol);
+    }
   });
 }

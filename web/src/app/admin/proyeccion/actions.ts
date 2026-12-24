@@ -90,6 +90,11 @@ export async function abrirProyeccion(id: string): Promise<ResultadoAbrir> {
   return { proyeccion: completa, error: null };
 }
 
+/// Un UPDATE que no encuentra la fila (la eliminaron en otro lado, o la RLS no la
+/// deja tocar) NO da error: sin contar filas se diría «guardado» y se perdería.
+const YA_NO_ESTA =
+  'Esa proyección ya no existe o no tienes permiso para cambiarla. Guárdala con otro nombre para no perder lo que tienes en pantalla.';
+
 export interface ResultadoGuardar {
   id: string | null;
   error: string | null;
@@ -118,12 +123,14 @@ export async function guardarProyeccion(
   const campos = aFilaEscritura(input);
 
   if (input.id) {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('proyeccion_guardada')
       .update({ ...campos, updated_at: now })
       .eq('id', input.id)
-      .is('deleted_at', null);
-    return error ? { id: null, error: error.message } : { id: input.id, error: null };
+      .is('deleted_at', null)
+      .select('id');
+    if (error) return { id: null, error: error.message };
+    return data.length > 0 ? { id: input.id, error: null } : { id: null, error: YA_NO_ESTA };
   }
 
   const id = crypto.randomUUID();
@@ -151,13 +158,15 @@ export async function renombrarProyeccion(
   if (!nombre.trim()) return { ok: false, error: 'Ponle un nombre.' };
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('proyeccion_guardada')
     .update({ nombre: nombre.trim(), updated_at: Date.now() })
     .eq('id', id)
-    .is('deleted_at', null);
+    .is('deleted_at', null)
+    .select('id');
 
-  return error ? { ok: false, error: error.message } : { ok: true };
+  if (error) return { ok: false, error: error.message };
+  return data.length > 0 ? { ok: true } : { ok: false, error: YA_NO_ESTA };
 }
 
 export async function duplicarProyeccion(
@@ -215,10 +224,14 @@ export async function eliminarProyeccion(id: string): Promise<ResultadoSimple> {
 
   const supabase = await createClient();
   const now = Date.now();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('proyeccion_guardada')
     .update({ deleted_at: now, updated_at: now })
-    .eq('id', id);
+    .eq('id', id)
+    .select('id');
 
-  return error ? { ok: false, error: error.message } : { ok: true };
+  if (error) return { ok: false, error: error.message };
+  return data.length > 0
+    ? { ok: true }
+    : { ok: false, error: 'No tienes permiso para eliminar esa proyección.' };
 }

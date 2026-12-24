@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/db/app_database.dart' as db;
 import '../../core/format/format.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/sync/rol_provider.dart' show puedeEditarSueldosProvider;
 import '../../data/providers.dart';
 import '../common/app_snackbar.dart';
 import '../common/confirm_dialog.dart';
@@ -87,6 +88,9 @@ class _Guardadas extends ConsumerWidget {
     final lista = ref.watch(proyeccionesGuardadasProvider);
     final sesion = ref.watch(sesionProyeccionProvider);
     final tocado = ref.read(proyeccionEstadoProvider.notifier).tocado;
+    // El contador y el residente ven la pantalla, pero el servidor les rechaza
+    // guardar proyecciones (0051).
+    final puedeEscribir = ref.watch(puedeEditarSueldosProvider);
 
     return ListView(
       controller: scroll,
@@ -141,12 +145,16 @@ class _Guardadas extends ConsumerWidget {
                   FilledButton.icon(
                     icon: const Icon(Icons.save_outlined, size: 18),
                     label: Text(sesion.tieneArchivo ? 'Guardar' : 'Guardar…'),
-                    onPressed: () => _guardar(context, ref, sesion),
+                    onPressed: !puedeEscribir || sesion.soloLectura
+                        ? null
+                        : () => _guardar(context, ref, sesion),
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.save_as_outlined, size: 18),
                     label: const Text('Guardar como…'),
-                    onPressed: () => _guardarComo(context, ref, sesion),
+                    onPressed: puedeEscribir
+                        ? () => _guardarComo(context, ref, sesion)
+                        : null,
                   ),
                   TextButton.icon(
                     icon: const Icon(Icons.note_add_outlined, size: 18),
@@ -273,6 +281,7 @@ class _Renglon extends ConsumerWidget {
     final c = context.colores;
     final t = Theme.of(context).textTheme;
     final abierta = fila.id == abiertaId;
+    final puedeEscribir = ref.watch(puedeEditarSueldosProvider);
     final nombreObra = fila.obraFiltro.isEmpty
         ? 'Todas las obras'
         : (ref.read(proyeccionVistaProvider).nombreObra[fila.obraFiltro] ??
@@ -339,14 +348,15 @@ class _Renglon extends ConsumerWidget {
             'eliminar' => _eliminar(context, ref),
             _ => null,
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(
+          itemBuilder: (_) => [
+            const PopupMenuItem(
                 value: 'ver',
                 child: ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.visibility_outlined, size: 20),
                     title: Text('Ver sin editar'))),
+            if (puedeEscribir) ...const [
             PopupMenuItem(
                 value: 'editar',
                 child: ListTile(
@@ -376,6 +386,7 @@ class _Renglon extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.delete_outline, size: 20),
                     title: Text('Eliminar'))),
+            ],
           ],
         ),
       ),

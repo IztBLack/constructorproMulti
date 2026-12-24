@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Value;
 import '../../core/db/app_database.dart' as db;
 import '../../core/format/format.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/sync/rol_provider.dart' show puedeEditarSueldosProvider;
 import '../../data/providers.dart';
 import '../../domain/logic/proyeccion_nomina.dart';
 import '../common/app_snackbar.dart';
@@ -61,6 +62,9 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
   bool _prestamosAbierto = false;
   bool _prestamosInicializado = false;
 
+  /// Veces que se restableció el sueldo: rehace el campo con el valor de fábrica.
+  int _restablecidos = 0;
+
   @override
   Widget build(BuildContext context) {
     // La hoja se suscribe a la vista en vez de recibir un renglón congelado: es
@@ -96,6 +100,7 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
     final soloLectura = vista.soloLectura;
     final esUnaPlaza = estado.esPlazaDelEscenario(id);
     final plaza = estado.plazas[id];
+    final puedeEscribir = ref.watch(puedeEditarSueldosProvider);
 
     // Lo capturado en ESTA proyección y lo que tiene en su ficha del catálogo.
     // Se distinguen para poder decir en qué difieren y ofrecer propagarlo.
@@ -213,7 +218,9 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
           // tecleaba el diario y la división se hacía en la calculadora del
           // teléfono: dos formas distintas de decir lo mismo en la misma app.
           SueldoEditor(
-            key: ValueKey('sueldo-$id-${sueldoCapturado?.monto}'),
+            // La key NO lleva el monto: cambiaría con cada dígito, el campo se
+            // recrearía y se cerraría el teclado. Solo cambia al restablecer.
+            key: ValueKey('sueldo-$id-$_restablecidos'),
             valor: sueldoCapturado ?? sueldoDeLaFicha,
             salarioDelPuesto: renglon.salarioDia,
             habilitado: !soloLectura,
@@ -245,6 +252,7 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
                     ref.read(proyeccionEstadoProvider.notifier)
                       ..setSueldo(id, null)
                       ..setSalario(id, null);
+                    setState(() => _restablecidos++);
                   },
                   child: const Text('Restablecer el del puesto'),
                 ),
@@ -258,7 +266,10 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
                   onPressed: () => _ajustarDias(id, sueldoCapturado.diasSemana),
                   child: Text('Ajustar días a ${sueldoCapturado.diasSemana}'),
                 ),
-              if (!soloLectura && esUnaPlaza == false && sueldoCapturado != null)
+              if (!soloLectura &&
+                  puedeEscribir &&
+                  !esUnaPlaza &&
+                  sueldoCapturado != null)
                 TextButton(
                   onPressed: () =>
                       _ofrecerGuardarEnFicha(renglon, sueldoCapturado),
@@ -359,22 +370,24 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
                 .read(proyeccionEstadoProvider.notifier)
                 .actualizarPlaza(plaza.copyWith(etiqueta: v.trim())),
           ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.person_add_alt, size: 18),
-              label: const Text('Darla de alta como colaborador…'),
-              onPressed: () => _darDeAlta(plaza),
+          if (puedeEscribir) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.person_add_alt, size: 18),
+                label: const Text('Darla de alta como colaborador…'),
+                onPressed: () => _darDeAlta(plaza),
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Crea a la persona con este puesto y este sueldo, la asigna a la '
-            'obra y el renglón deja de ser hipótesis. Conserva sus días y sus '
-            'ajustes.',
-            style: t.bodySmall?.copyWith(color: c.textMuted),
-          ),
+            const SizedBox(height: 4),
+            Text(
+              'Crea a la persona con este puesto y este sueldo, la asigna a la '
+              'obra y el renglón deja de ser hipótesis. Conserva sus días y sus '
+              'ajustes.',
+              style: t.bodySmall?.copyWith(color: c.textMuted),
+            ),
+          ],
           const SizedBox(height: 16),
         ],
 
@@ -430,8 +443,19 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
     final sueldos = ref.read(sueldosPorColaboradorProvider).asData?.value ??
         const <String, db.ColaboradorSueldoRow>{};
     final fila = sueldos[colaboradorId];
-    final monto = fila?.salarioPeriodo;
-    if (fila == null || monto == null || monto <= 0) return null;
+    if (fila == null) return null;
+    final monto = fila.salarioPeriodo;
+    if (monto == null || monto <= 0) {
+      // Fichas viejas: solo tienen el diario. Se enseña su equivalente semanal,
+      // que es con lo que la nómina les paga.
+      final diario = fila.salarioPersonalizado;
+      if (diario == null || diario <= 0) return null;
+      return SueldoProyectado(
+        periodo: PeriodoPago.semanal,
+        monto: diario * fila.diasSemana,
+        diasSemana: fila.diasSemana,
+      );
+    }
     return SueldoProyectado(
       periodo: periodoPagoFromCode(fila.periodoPago),
       monto: monto,
@@ -494,9 +518,9 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Si lo guardas, su sueldo cambia en el sistema y la nómina y las '
-              'proyecciones siguientes lo usarán. Las semanas ya capturadas no '
-              'se mueven.',
+              'Si lo guardas, su sueldo cambia en el sistema. La nómina se '
+              'calcula con el sueldo actual, así que las semanas anteriores '
+              'también se verán con este.',
               style: Theme.of(ctx)
                   .textTheme
                   .bodySmall
@@ -542,6 +566,7 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
     if (nombre == null || !mounted) return;
 
     final repo = ref.read(colaboradorRepositoryProvider);
+    final sesion = ref.read(sesionProyeccionProvider.notifier);
     final nuevoId = await repo.crearDesdePlaza(
       nombre: nombre,
       puestoId: plaza.puestoId,
@@ -550,13 +575,17 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
       montoPeriodo: plaza.sueldo.monto,
       diasSemana: plaza.sueldo.diasSemana,
       obraId: plaza.obraId,
+      cuadrillaId: plaza.cuadrillaId,
     );
-
-    if (!mounted) return;
-    final notifier = ref.read(proyeccionEstadoProvider.notifier);
-    notifier.sustituirPlazaPorColaborador(plaza.id, nuevoId);
-    Navigator.pop(context);
-    showAppSnack(context, '$nombre quedó dado de alta y sigue en la proyección.');
+    // Se espera DESPUÉS de cerrar: la pantalla cambia en el acto y esta hoja es
+    // de una plaza que ya no existe.
+    final guardado = sesion.plazaContratada(plaza.id, nuevoId);
+    if (mounted) {
+      Navigator.pop(context);
+      showAppSnack(
+          context, '$nombre quedó dado de alta y sigue en la proyección.');
+    }
+    await guardado;
   }
 
   Future<String?> _pedirNombreReal(String sugerido) async {
@@ -596,7 +625,7 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
     return (limpio == null || limpio.isEmpty) ? null : limpio;
   }
 
-    void _tocarDia(ProyeccionRenglon renglon, CeldaDia celda) {
+  void _tocarDia(ProyeccionRenglon renglon, CeldaDia celda) {
     if (celda.prestado) {
       // Se abre el desplegable de préstamos en vez de avisar con un snack: un
       // snack aparece DEBAJO de esta hoja y no se vería. Además lleva a la

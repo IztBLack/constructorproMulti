@@ -59,6 +59,9 @@ export default async function ProyeccionPage({ searchParams }: PageProps) {
         </p>
       ) : (
         <TablaProyeccion
+          // Sin `key`, Next conserva el escenario al cambiar solo `?semana=`: la
+          // cabecera avanza y lo que se guarda sigue siendo la semana anterior.
+          key={rango.inicioMs}
           lunesMs={rango.inicioMs}
           hoyIndice={indiceDiaSemana(rango.inicioMs, hoyMxMs())}
           hoyMs={hoyMxMs()}

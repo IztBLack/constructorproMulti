@@ -120,6 +120,16 @@ class PuestoRepository {
   Future<void> upsert(PuestosCompanion puesto) =>
       db.into(db.puestos).insertOnConflictUpdate(puesto);
 
+  /// Cambia solo el salario por día del puesto. Con [upsert] no se puede: valida
+  /// la fila completa y `nombre` no tiene default (ver `setTextoFinal`).
+  Future<void> setSalarioDia(String id, double salarioDia) =>
+      (db.update(db.puestos)..where((t) => t.id.equals(id))).write(
+        PuestosCompanion(
+          salarioDiaDefault: Value(salarioDia),
+          updatedAt: Value(DateTime.now().millisecondsSinceEpoch),
+        ),
+      );
+
   Future<void> delete(String id) {
     final now = DateTime.now().millisecondsSinceEpoch;
     return (db.update(db.puestos)..where((t) => t.id.equals(id))).write(
@@ -214,6 +224,7 @@ class ColaboradorRepository {
     required double montoPeriodo,
     required int diasSemana,
     String? obraId,
+    String? cuadrillaId,
   }) async {
     final id = const Uuid().v4();
     await db.transaction(() async {
@@ -245,6 +256,15 @@ class ColaboradorRepository {
                 fechaIngreso:
                     Value(DateTime.now().millisecondsSinceEpoch),
                 fechaSalida: const Value(null),
+              ),
+            );
+      }
+      if (cuadrillaId != null && cuadrillaId.isNotEmpty) {
+        await db.into(db.cuadrillaMiembro).insert(
+              CuadrillaMiembroCompanion.insert(
+                cuadrillaId: cuadrillaId,
+                colaboradorId: id,
+                fechaIngreso: DateTime.now().millisecondsSinceEpoch,
               ),
             );
       }

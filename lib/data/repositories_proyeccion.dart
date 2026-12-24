@@ -184,7 +184,9 @@ ProyeccionEstado? escenarioDe(ProyeccionGuardadaRow fila) {
     final json = jsonDecode(fila.escenario);
     if (json is! Map) return null;
     return ProyeccionEstado.fromJson(json.cast<String, Object?>());
-  } on FormatException {
+  } catch (_) {
+    // No solo `FormatException`: un valor de otro tipo (`"lunes": "x"`) lanza
+    // `TypeError` al leerlo.
     return null;
   }
 }

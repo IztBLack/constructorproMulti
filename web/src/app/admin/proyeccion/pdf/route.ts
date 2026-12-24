@@ -16,6 +16,7 @@ import {
   calcularProyeccion,
   fechaDelDia,
   participantesDeObra,
+  cuadrillaEfectiva,
   obraBaseEfectiva,
   plazasComoColaboradores,
 } from '@/lib/data/proyeccion-nomina';
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
     puestos: datos.puestos,
     asistenciasReales: datos.asistencias,
     destajosReales: datos.destajos,
-    cuadrillaPorColaborador: datos.cuadrillaPorColaborador,
+    cuadrillaPorColaborador: cuadrillaEfectiva(estado, datos.cuadrillaPorColaborador),
     obraPorColaborador: obraDe,
     obraFiltro,
   });

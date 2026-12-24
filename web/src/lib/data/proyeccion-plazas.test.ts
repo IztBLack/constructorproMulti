@@ -5,8 +5,10 @@ import {
   conEtiquetaDePlaza,
   conPlazas,
   conSueldo,
+  cuadrillaEfectiva,
   escenarioVacio,
   esPlaza,
+  obraBaseEfectiva,
   plazasComoColaboradores,
   sinParticipante,
   type SueldoProyectado,
@@ -252,5 +254,24 @@ describe('sinParticipante', () => {
     expect(sin.salarioOverride[id]).toBeUndefined();
     expect(sin.diasProyectados[id]).toBeUndefined();
     expect(sin.obraBase[id]).toBeUndefined();
+  });
+});
+
+describe('plazas creadas en el móvil', () => {
+  test('su obra y su cuadrilla salen de la ficha, no de obraBase', () => {
+    const { estado, nuevas } = conPlazas(escenarioVacio(lunes), {
+      puestoId: 'pM',
+      puestoNombre: 'Maestro',
+      cuantas: 1,
+      sueldo: semanal3600,
+      obraId: 'o1',
+      cuadrillaId: 'q1',
+      dias: [0],
+    });
+    const id = nuevas[0].id;
+    const delMovil = { ...estado, obraBase: {} };
+    expect(obraBaseEfectiva(delMovil, { c1: 'o9' })).toEqual({ c1: 'o9', [id]: 'o1' });
+    expect(obraBaseEfectiva({ ...estado, obraBase: { [id]: 'o2' } }, {})[id]).toBe('o2');
+    expect(cuadrillaEfectiva(delMovil, { c1: 'q9' })).toEqual({ c1: 'q9', [id]: 'q1' });
   });
 });

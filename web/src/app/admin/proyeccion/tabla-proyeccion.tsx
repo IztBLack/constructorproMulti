@@ -11,6 +11,7 @@ import {
   escenarioVacio,
   fechaDelDia,
   indiceDiaSemana,
+  cuadrillaEfectiva,
   obraBaseEfectiva,
   conPlazas,
   conSueldo,
@@ -151,6 +152,11 @@ export function TablaProyeccion(props: Props) {
     [estado, obraPorColaborador],
   );
 
+  const cuadrillaDe = useMemo(
+    () => cuadrillaEfectiva(estado, cuadrillaPorColaborador),
+    [estado, cuadrillaPorColaborador],
+  );
+
   /// ¿El usuario ya invirtió trabajo aquí? Decide si se le pregunta antes de
   /// tirarlo. Comparar el estado completo es suficiente y no necesita banderas
   /// que alguien olvide poner al agregar una mutación nueva.
@@ -180,7 +186,7 @@ export function TablaProyeccion(props: Props) {
         puestos,
         asistenciasReales: asistencias,
         destajosReales: destajos,
-        cuadrillaPorColaborador,
+        cuadrillaPorColaborador: cuadrillaDe,
         obraPorColaborador: obraDe,
         obraFiltro: obraFiltro || null,
       }),
@@ -191,7 +197,7 @@ export function TablaProyeccion(props: Props) {
       puestos,
       asistencias,
       destajos,
-      cuadrillaPorColaborador,
+      cuadrillaDe,
       obraDe,
       obraFiltro,
     ],
@@ -407,7 +413,6 @@ export function TablaProyeccion(props: Props) {
     plazas: { puestoId: string; cuantas: number; sueldo: SueldoProyectado }[];
     obraId: string | null;
   }) {
-    const diasBase = Array.from({ length: 6 }, (_, i) => i);
     setEstado((e) => {
       let siguiente = e;
 
@@ -434,7 +439,9 @@ export function TablaProyeccion(props: Props) {
           cuantas: r.cuantas,
           sueldo: r.sueldo,
           obraId: params.obraId,
-          dias: diasBase,
+          // Los de SU sueldo, no lunes a sábado para todos: el diario ya sale de
+          // dividir entre esos días (espejo de `conPlazas` del móvil).
+          dias: Array.from({ length: r.sueldo.diasSemana }, (_, i) => i),
         }).estado;
       }
 
@@ -960,7 +967,6 @@ export function TablaProyeccion(props: Props) {
           participantes={estado.participantes}
           obras={Object.entries(nombreObra).map(([id, nombre]) => ({ id, nombre }))}
           obraSugerida={obraFiltro || null}
-          diasPorDefecto={[0, 1, 2, 3, 4, 5]}
           onAplicar={agregarEnMasa}
           onCerrar={() => setMasivoAbierto(false)}
         />

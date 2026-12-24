@@ -181,7 +181,12 @@ export function FichaPersona(props: Props) {
               <EditorSueldo
                 valor={
                   props.sueldo ?? {
-                    periodo: r.colaborador.periodo_pago,
+                    // Sin sueldo de periodo capturado, el monto de abajo es
+                    // semanal; el `periodo_pago` por defecto dice MENSUAL.
+                    periodo:
+                      r.colaborador.salario_periodo == null
+                        ? 'SEMANAL'
+                        : r.colaborador.periodo_pago,
                     monto:
                       r.colaborador.salario_periodo ??
                       r.salarioDia * (r.colaborador.dias_semana || 6),

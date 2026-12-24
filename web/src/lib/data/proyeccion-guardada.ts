@@ -120,7 +120,7 @@ export function aFilaEscritura(params: {
   esquema: number;
   total_snapshot: number;
   personas_snapshot: number;
-  notas: string;
+  notas?: string;
 } {
   return {
     nombre: params.nombre.trim(),
@@ -130,7 +130,8 @@ export function aFilaEscritura(params: {
     esquema: VERSION_ESQUEMA,
     total_snapshot: params.totalSnapshot,
     personas_snapshot: params.personasSnapshot,
-    notas: params.notas ?? '',
+    // Solo si viene: reemplazar el escenario no debe borrar las notas de la fila.
+    ...(params.notas === undefined ? {} : { notas: params.notas }),
   };
 }
 
