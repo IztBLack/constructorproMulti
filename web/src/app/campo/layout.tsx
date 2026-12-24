@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { NavCampo } from '@/components/offline/nav-campo';
 import { ToggleTema } from '@/components/tema/toggle-tema';
 
 /**
@@ -26,7 +27,7 @@ export default function CampoLayout({ children }: { children: React.ReactNode })
     <div className="flex min-h-screen flex-col bg-neutral-50">
       <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-3">
-          <span className="text-base font-semibold text-neutral-900">Pase de lista</span>
+          <NavCampo />
           {/* El toggle es puramente de cliente (localStorage), así que no rompe
               la premisa de esta ruta: el HTML sigue siendo idéntico para
               cualquier usuario y el service worker lo puede cachear igual. */}

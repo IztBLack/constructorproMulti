@@ -21,6 +21,11 @@ function leerInstalada(): boolean {
   );
 }
 
+/** ¿App instalada? En el servidor y al hidratar dice que sí, para no avisar de más. */
+export function useInstalada(): boolean {
+  return useSyncExternalStore(noSuscribir, leerInstalada, () => true);
+}
+
 /**
  * Estado visible de la cola de captura offline.
  *
@@ -39,7 +44,7 @@ export default function BarraOffline({
   /** Para vistas que no se recargan solas cuando el servidor ganó una marca. */
   onActualizar?: () => void;
 }) {
-  const instalada = useSyncExternalStore(noSuscribir, leerInstalada, () => true);
+  const instalada = useInstalada();
 
   const { pendientes, enviando, enLinea, ultimoError, superadas } = estado;
 

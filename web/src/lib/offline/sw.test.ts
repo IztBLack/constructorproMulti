@@ -69,10 +69,12 @@ beforeEach(() => {
   oyentes = {};
   servidor = {
     '/campo': html('<p>v1</p><script src="/_next/static/a.js"></script>'),
+    '/campo/bitacora': html('<p>bitacora</p><script src="/_next/static/c.js"></script>'),
     '/offline': html('sin conexion'),
     '/campo?_rsc=x': () => new Response('1:"$Sreact"', { headers: { 'content-type': 'text/x-component' } }),
     '/_next/static/a.js': js,
     '/_next/static/b.js': js,
+    '/_next/static/c.js': js,
   };
   const caches = {
     open: async (n: string) => {
@@ -137,6 +139,19 @@ describe('service worker: /campo sin señal', () => {
   it('si no logra guardar /campo, la instalación falla y conserva la copia anterior', async () => {
     servidor['/campo'] = () => new Response('', { status: 503 });
     await expect(disparar('install')).rejects.toThrow();
+  });
+
+  it('la bitácora abre sin señal con su propio HTML, sin mezclarse con el pase de lista', async () => {
+    await disparar('install');
+    enLinea = false;
+    expect(await (await navegar('/campo/bitacora'))!.text()).toContain('bitacora');
+    expect(await (await navegar('/campo'))!.text()).toContain('v1');
+    expect((await pedir('/_next/static/c.js'))!.status).toBe(200);
+
+    enLinea = true; // abrir una no reemplaza la copia de la otra
+    await navegar('/campo/bitacora');
+    enLinea = false;
+    expect(await (await navegar('/campo'))!.text()).toContain('v1');
   });
 
   it('nunca guarda páginas con datos de una empresa', async () => {

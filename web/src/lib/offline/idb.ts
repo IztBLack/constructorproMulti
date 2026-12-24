@@ -12,12 +12,16 @@
 /// un componente de servidor no rompa el render.
 
 const NOMBRE_DB = 'constructorpro-offline';
-const VERSION_DB = 1;
+const VERSION_DB = 2;
 
 /** Cola de marcas de asistencia pendientes de subir. Clave: `${obraId}|${colaboradorId}|${fecha}`. */
 export const STORE_COLA = 'cola_asistencia';
 /** Snapshots de lectura por (obra, semana). Clave: `${obraId}|${inicioSemanaMs}`. */
 export const STORE_SNAPSHOTS = 'snapshots_asistencia';
+/** Entradas de bitácora sin enviar, y el borrador. Clave: id de la entrada. (v2) */
+export const STORE_BITACORA = 'cola_bitacora';
+/** Bytes de sus fotos, aparte para poder listar lo pendiente sin cargarlas. Clave: id de la foto. (v2) */
+export const STORE_BITACORA_FOTOS = 'fotos_bitacora';
 
 /** ¿Estamos en un navegador con IndexedDB utilizable? */
 export function hayIdb(): boolean {
@@ -41,12 +45,19 @@ function abrir(): Promise<IDBDatabase> {
         // más nuevo sin tener que cargar todos los snapshots en memoria.
         st.createIndex('porGuardadoEn', 'guardadoEn');
       }
+      for (const nombre of [STORE_BITACORA, STORE_BITACORA_FOTOS]) {
+        if (!db.objectStoreNames.contains(nombre)) db.createObjectStore(nombre, { keyPath: 'clave' });
+      }
     };
     req.onsuccess = () => {
       const db = req.result;
       // Si otra pestaña abre una versión mayor, cerramos para no bloquearla.
       db.onversionchange = () => {
         db.close();
+        _db = null;
+      };
+      // iOS puede cerrar la base con la app en segundo plano: se reabre al volver.
+      db.onclose = () => {
         _db = null;
       };
       resolve(db);
@@ -71,9 +82,9 @@ function esperar<T>(req: IDBRequest<T>): Promise<T> {
 
 /** Ejecuta `fn` dentro de una transacción y resuelve cuando la transacción hace commit. */
 async function conTx<T>(
-  store: string,
+  store: string | string[],
   modo: IDBTransactionMode,
-  fn: (st: IDBObjectStore) => Promise<T> | T,
+  fn: (st: IDBObjectStore, tx: IDBTransaction) => Promise<T> | T,
 ): Promise<T> {
   const db = await abrir();
   return new Promise<T>((resolve, reject) => {
@@ -83,7 +94,7 @@ async function conTx<T>(
     tx.oncomplete = () => (fallo ? reject(fallo) : resolve(valor));
     tx.onerror = () => reject(tx.error ?? fallo ?? new Error('Transacción fallida.'));
     tx.onabort = () => reject(tx.error ?? fallo ?? new Error('Transacción abortada.'));
-    Promise.resolve(fn(tx.objectStore(store))).then(
+    Promise.resolve(fn(tx.objectStore([store].flat()[0]), tx)).then(
       (v) => {
         valor = v;
       },
@@ -125,6 +136,29 @@ export async function idbActualizar<T>(
     if (nuevo === null) await esperar(st.delete(clave));
     else await esperar(st.put(nuevo));
   });
+}
+
+/** Lecturas y escrituras dentro de `idbEnTx`. */
+export interface OperacionesTx {
+  get<T>(store: string, clave: string): Promise<T | null>;
+  put<T>(store: string, valor: T): Promise<void>;
+  delete(store: string, clave: string): Promise<void>;
+}
+
+/**
+ * Varias escrituras en varios almacenes, todas o ninguna: si `fn` lanza, no
+ * queda nada a medias. Dentro de `fn` solo se puede esperar a `t`; esperar otra
+ * cosa (la red, un temporizador) cierra la transacción antes de tiempo.
+ */
+export async function idbEnTx<R>(stores: string[], fn: (t: OperacionesTx) => Promise<R>): Promise<R> {
+  return conTx(stores, 'readwrite', (_, tx) =>
+    fn({
+      get: async <T>(s: string, k: string) =>
+        (await esperar<T | undefined>(tx.objectStore(s).get(k))) ?? null,
+      put: async (s, v) => void (await esperar(tx.objectStore(s).put(v))),
+      delete: async (s, k) => void (await esperar(tx.objectStore(s).delete(k))),
+    }),
+  );
 }
 
 export async function idbGet<T>(store: string, clave: string): Promise<T | null> {
