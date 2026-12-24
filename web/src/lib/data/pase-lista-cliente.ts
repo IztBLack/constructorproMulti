@@ -400,12 +400,20 @@ export interface ColaboradorDisponible {
   incompleto: boolean;
 }
 
+/** Cuadrilla que trabaja hoy en una obra. */
+export interface CuadrillaObra {
+  id: string;
+  nombre: string;
+}
+
 export interface ExtrasCampo {
   /** Rol del usuario en su empresa. `null` si no se pudo resolver. */
   rol: string | null;
   puestos: PuestoCampo[];
   /** TODO el equipo activo, esté o no en una obra. */
   equipo: ColaboradorDisponible[];
+  /** `obraId` → cuadrillas vigentes ahí, para «Cambiar de cuadrilla». */
+  cuadrillasPorObra: Record<string, CuadrillaObra[]>;
 }
 
 /**
@@ -424,14 +432,30 @@ export interface ExtrasCampo {
  * lista por no poder leer un catálogo sería mucho peor.
  */
 export async function cargarExtrasCampo(): Promise<ExtrasCampo> {
-  const vacio: ExtrasCampo = { rol: null, puestos: [], equipo: [] };
+  const vacio: ExtrasCampo = { rol: null, puestos: [], equipo: [], cuadrillasPorObra: {} };
   if (typeof window === 'undefined') return vacio;
 
   try {
     const supabase = createClient();
-    const [{ data: filaRol }, { data: puestos }, { data: equipo }, { data: asignaciones }] =
-      await Promise.all([
-        supabase.from('usuarios_empresa').select('rol').limit(1).maybeSingle(),
+    const { data: ses } = await supabase.auth.getSession();
+    const userId = ses.session?.user.id;
+    if (!userId) return vacio;
+    const [
+      { data: filaRol },
+      { data: puestos },
+      { data: equipo },
+      { data: asignaciones },
+      { data: cuadrillas },
+    ] = await Promise.all([
+        // Por `user_id`: el personal puede leer las filas de TODA la empresa
+        // (0018), y sin filtro saldría el rol de cualquiera.
+        supabase
+          .from('usuarios_empresa')
+          .select('rol')
+          .eq('user_id', userId)
+          .order('created_at')
+          .limit(1)
+          .maybeSingle(),
         supabase
           .from('puestos')
           .select('id, nombre, salario_dia_default')
@@ -449,6 +473,11 @@ export async function cargarExtrasCampo(): Promise<ExtrasCampo> {
           .from('obra_colaborador')
           .select('colaborador_id, obras(nombre)')
           .is('fecha_salida', null),
+        supabase
+          .from('asignacion_cuadrilla_obra')
+          .select('obra_id, cuadrillas(id, nombre, activa, deleted_at)')
+          .is('fecha_fin', null)
+          .is('deleted_at', null),
       ]);
 
     // PostgREST tipa las relaciones embebidas como ARREGLO aunque sean 1-a-1,
@@ -465,7 +494,20 @@ export async function cargarExtrasCampo(): Promise<ExtrasCampo> {
       if (n) obraDe.set(a.colaborador_id, n);
     }
 
+    const cuadrillasPorObra: Record<string, CuadrillaObra[]> = {};
+    for (const a of (cuadrillas ?? []) as unknown as {
+      obra_id: string;
+      cuadrillas: (CuadrillaObra & { activa: boolean; deleted_at: number | null }) | null;
+    }[]) {
+      const q = a.cuadrillas;
+      if (!q?.activa || q.deleted_at !== null) continue;
+      const lista = (cuadrillasPorObra[a.obra_id] ??= []);
+      if (!lista.some((x) => x.id === q.id)) lista.push({ id: q.id, nombre: q.nombre });
+    }
+    for (const lista of Object.values(cuadrillasPorObra)) lista.sort(porNombre);
+
     return {
+      cuadrillasPorObra,
       rol: (filaRol?.rol as string | undefined) ?? null,
       puestos: (puestos ?? []).map((p) => ({
         id: p.id as string,

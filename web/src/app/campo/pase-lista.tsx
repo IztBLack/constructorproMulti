@@ -37,6 +37,9 @@ import {
   crearColaboradorRapido,
   desvincularObraColaborador,
 } from '@/app/admin/equipo/actions';
+import type { CuadrillaSinJefe } from '@/lib/data/cambio-cuadrilla';
+import { AvisoSinJefe, CambiarCuadrilla, type PersonaACambiar } from './cambiar-cuadrilla';
+import { cambiarDeCuadrillaAction } from './cuadrilla-actions';
 
 /**
  * Instante en que la persona tocó el botón.
@@ -146,7 +149,16 @@ export default function PaseLista() {
 
   // Extras del alta rápida. Se piden UNA vez y solo sirven en línea; si fallan,
   // `rol` queda en null y la pantalla no ofrece el alta (ver cargarExtrasCampo).
-  const [extras, setExtras] = useState<ExtrasCampo>({ rol: null, puestos: [], equipo: [] });
+  const [extras, setExtras] = useState<ExtrasCampo>({
+    rol: null,
+    puestos: [],
+    equipo: [],
+    cuadrillasPorObra: {},
+  });
+  const [cambiando, setCambiando] = useState<PersonaACambiar | null>(null);
+  const [sinJefe, setSinJefe] = useState<CuadrillaSinJefe[]>([]);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [cuadrillaDestino, setCuadrillaDestino] = useState('');
   const [altaEnObra, setAltaEnObra] = useState<string | null>(null);
   const [deshacer, setDeshacer] = useState<
     { colaboradorId: string; obraId: string; nombre: string } | null
@@ -238,18 +250,38 @@ export default function PaseLista() {
     }
   }
 
-  async function mover(colaboradorId: string, destinoId: string) {
-    if (!destinoId) return;
+  /// Con cuadrilla elegida en la obra destino, deja la anterior; sin elegir,
+  /// conserva la suya (misma regla del móvil).
+  async function mover(persona: ColaboradorPaseLista, destinoId: string) {
+    if (!destinoId || dia === null) return;
     setMovPend(true);
     setMovError(null);
     try {
-      const r = await asignarObraColaborador(colaboradorId, destinoId);
+      const r = await asignarObraColaborador(persona.id, destinoId);
       if (!r.ok) {
         setMovError(r.error ?? 'No se pudo mover.');
         return;
       }
+      if (cuadrillaDestino && cuadrillaDestino !== persona.cuadrillaId) {
+        // Ya se movió de obra: si esto falla se dice aparte, no «no se pudo mover».
+        const c = await cambiarDeCuadrillaAction({
+          colaboradorId: persona.id,
+          obraId: destinoId,
+          origenId: persona.cuadrillaId,
+          destinoId: cuadrillaDestino,
+          diaMs: dia,
+          diasPrevios: 'se-quedan',
+        }).catch(() => null);
+        if (c?.ok) setSinJefe(c.sinJefe);
+        else {
+          setAviso(
+            `${persona.nombre} ya está en la otra obra, pero no se pudo cambiar de cuadrilla. Inténtalo desde esa obra.`,
+          );
+        }
+      }
       setMoviendoKey(null);
       setObraDestino('');
+      setCuadrillaDestino('');
       setRecargar((n) => n + 1);
     } catch {
       setMovError('No se pudo mover (¿sin conexión?).');
@@ -550,6 +582,51 @@ export default function PaseLista() {
         </div>
       )}
 
+      {aviso && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white px-3 py-1 text-sm text-neutral-900"
+        >
+          <span>{aviso}</span>
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setAviso(null)}
+            className="min-h-11 cursor-pointer px-2 text-neutral-500 hover:text-neutral-900"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {cambiando && (
+        <CambiarCuadrilla
+          persona={cambiando}
+          cuadrillas={extras.cuadrillasPorObra[cambiando.obraId] ?? []}
+          diaMs={dia}
+          onCerrar={() => setCambiando(null)}
+          onFallo={() => setRecargar((n) => n + 1)}
+          onHecho={(destino, quedaron) => {
+            setAviso(`${cambiando.nombre} ahora está en ${destino}.`);
+            setCambiando(null);
+            setSinJefe(quedaron);
+            setRecargar((n) => n + 1);
+          }}
+        />
+      )}
+
+      {sinJefe.length > 0 && (
+        <AvisoSinJefe
+          key={sinJefe[0].id}
+          cuadrilla={sinJefe[0]}
+          onCerrar={() => setSinJefe((l) => l.slice(1))}
+          onNombrado={(nombre) => {
+            setAviso(`${nombre} es ahora jefe de ${sinJefe[0].nombre}.`);
+            setSinJefe((l) => l.slice(1));
+          }}
+        />
+      )}
+
       {deshacer && (
         <div
           role="status"
@@ -796,13 +873,17 @@ export default function PaseLista() {
                               })}
                             </div>
 
-                            {obras.length > 1 &&
+                            {(obras.length > 1 || puedeAltaRapida(extras.rol)) &&
                               (moviendoKey === k ? (
                                 <div className="mt-2 space-y-1">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <select
                                       value={obraDestino}
-                                      onChange={(e) => setObraDestino(e.target.value)}
+                                      onChange={(e) => {
+                                        setObraDestino(e.target.value);
+                                        setCuadrillaDestino('');
+                                      }}
+                                      aria-label={`Obra a la que se mueve ${c.nombre}`}
                                       disabled={movPend}
                                       className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-2 py-1.5 text-base text-neutral-900"
                                     >
@@ -815,10 +896,29 @@ export default function PaseLista() {
                                           </option>
                                         ))}
                                     </select>
+                                    {puedeAltaRapida(extras.rol) &&
+                                      (extras.cuadrillasPorObra[obraDestino] ?? []).length > 0 && (
+                                        <select
+                                          value={cuadrillaDestino}
+                                          onChange={(e) => setCuadrillaDestino(e.target.value)}
+                                          disabled={movPend}
+                                          aria-label={`Cuadrilla de ${c.nombre} en la otra obra`}
+                                          className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-2 py-1.5 text-base text-neutral-900"
+                                        >
+                                          <option value="">Conserva su cuadrilla</option>
+                                          {extras.cuadrillasPorObra[obraDestino]
+                                            .filter((q) => q.id !== c.cuadrillaId)
+                                            .map((q) => (
+                                              <option key={q.id} value={q.id}>
+                                                {q.nombre}
+                                              </option>
+                                            ))}
+                                        </select>
+                                      )}
                                     <Button
                                       size="sm"
                                       disabled={movPend || !obraDestino}
-                                      onClick={() => void mover(c.id, obraDestino)}
+                                      onClick={() => void mover(c, obraDestino)}
                                     >
                                       {movPend ? '…' : 'Mover'}
                                     </Button>
@@ -839,27 +939,55 @@ export default function PaseLista() {
                                 </div>
                               ) : (
                                 <div className="mt-2 flex flex-wrap items-center gap-4">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setMoviendoKey(k);
-                                      setObraDestino('');
-                                      setMovError(null);
-                                    }}
-                                    className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-900"
-                                  >
-                                    Mover a otra obra
-                                  </button>
+                                  {obras.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMoviendoKey(k);
+                                        setObraDestino('');
+                                        setCuadrillaDestino('');
+                                        setMovError(null);
+                                      }}
+                                      className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-900"
+                                    >
+                                      Mover a otra obra
+                                    </button>
+                                  )}
+                                  {puedeAltaRapida(extras.rol) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAviso(null);
+                                        setCambiando({
+                                          id: c.id,
+                                          nombre: c.nombre,
+                                          obraId: obra.id,
+                                          origen: c.cuadrillaId
+                                            ? {
+                                                id: c.cuadrillaId,
+                                                // Viene como «nombre · especialidad».
+                                                nombre: (c.cuadrillaNombre ?? 'su cuadrilla').split(' · ')[0],
+                                              }
+                                            : null,
+                                        });
+                                      }}
+                                      className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-900"
+                                    >
+                                      Cambiar de cuadrilla
+                                    </button>
+                                  )}
                                   {/* Quitar NO elimina a la persona: cierra su
                                       asignación y conserva historial y
                                       asistencia. La baja real vive en Equipo. */}
-                                  <button
-                                    type="button"
-                                    onClick={() => void quitarDeObra(c.id, obra.id, c.nombre)}
-                                    className="text-xs text-neutral-500 underline underline-offset-2 hover:text-red-700"
-                                  >
-                                    Quitar de esta obra
-                                  </button>
+                                  {obras.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void quitarDeObra(c.id, obra.id, c.nombre)}
+                                      className="text-xs text-neutral-500 underline underline-offset-2 hover:text-red-700"
+                                    >
+                                      Quitar de esta obra
+                                    </button>
+                                  )}
                                 </div>
                               ))}
                           </li>
