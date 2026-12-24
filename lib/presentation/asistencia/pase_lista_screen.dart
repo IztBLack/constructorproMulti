@@ -9,7 +9,10 @@ import '../../core/modulos/modulos_provider.dart';
 import '../../core/sync/cloud_providers.dart';
 import '../../core/sync/rol_provider.dart';
 import '../../core/sync/sync_status.dart';
+import '../../core/theme/app_colors.dart';
 import '../../data/providers.dart';
+import '../../data/repositories_cuadrilla.dart';
+import '../../domain/logic/cambio_cuadrilla_service.dart';
 import '../common/app_badge.dart';
 import '../common/app_snackbar.dart';
 import '../common/app_spacing.dart';
@@ -633,38 +636,210 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
       if (!mounted) return;
     }
 
+    // Se toman ANTES de escribir: al moverse, la fila sale de esta obra y su
+    // State se desecha, así que después no hay `context` ni `ref` propios.
+    final messenger = ScaffoldMessenger.of(context);
+    final raiz = Navigator.of(context).context;
+    final cuadrillasRepo = ref.read(cuadrillaRepositoryProvider);
+    final nombre = widget.nombre;
     try {
-      await ref.read(movimientoColaboradorServiceProvider).moverAObra(
+      // Si eligió una cuadrilla, deja la anterior (antes quedaba en dos a la
+      // vez). Con "No, solo mover" conserva su cuadrilla. Todo en una
+      // transacción dentro del servicio.
+      final sinJefe = await ref
+          .read(movimientoColaboradorServiceProvider)
+          .moverAObra(
             obraDestinoId: destino,
             colaboradorId: widget.colaboradorId,
             fechaHoy: widget.diaMillis,
             fraccionHoy: _fraccion == 0.0 ? 1.0 : _fraccion,
+            cuadrillaDestinoId: cuadrillaElegida?.id,
           );
-      // Si el usuario eligió una cuadrilla, agrégalo también (reactiva la
-      // membresía si ya existía).
-      if (cuadrillaElegida != null) {
-        await ref.read(cuadrillaRepositoryProvider).agregarMiembro(
-              cuadrillaId: cuadrillaElegida.id,
-              colaboradorId: widget.colaboradorId,
-            );
-      }
-      if (mounted) {
-        final extra = cuadrillaElegida != null
-            ? ' y se unió a la cuadrilla ${cuadrillaElegida.nombre}'
-            : '';
-        showAppSnack(context, '${widget.nombre} movido a la otra obra$extra.');
+      final extra = cuadrillaElegida != null
+          ? ' y se unió a la cuadrilla ${cuadrillaElegida.nombre}'
+          : '';
+      showAppSnackEn(messenger, '$nombre movido a la otra obra$extra.');
+      for (final id in sinJefe) {
+        if (!raiz.mounted) break;
+        await _avisarSinJefe(raiz, cuadrillasRepo, id);
       }
     } catch (e) {
       debugPrint('[PaseLista] mover a otra obra: $e');
+      showAppSnackEn(
+        messenger,
+        'No se pudo mover a $nombre. Sigue en esta obra; intenta de nuevo.',
+        tone: SnackTone.danger,
+      );
+    }
+  }
+
+  /// Cambia a la persona de cuadrilla DENTRO de esta obra (no cambia de obra).
+  /// La lógica vive en [CambioCuadrillaService]; aquí solo se pregunta.
+  Future<void> _cambiarDeCuadrilla() async {
+    final actual = ref.read(cuadrillaPorColaboradorProvider).asData?.value;
+    final origen = actual?[widget.colaboradorId];
+    final todas = await ref
+        .read(cuadrillaRepositoryProvider)
+        .watchCuadrillasPorObra(widget.obraId)
+        .first;
+    if (!mounted) return;
+    final opciones = todas.where((q) => q.id != origen?.id).toList();
+    if (opciones.isEmpty) {
+      showAppSnack(context, 'No hay otra cuadrilla en esta obra.');
+      return;
+    }
+    final destino = await showModalBottomSheet<Cuadrilla>(
+      useSafeArea: true,
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: AppSpacing.allLg,
+              child: Text(
+                'Cambiar a ${widget.nombre} a:',
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+            ),
+            const Divider(height: 1),
+            ...opciones.map(
+              (q) => ListTile(
+                leading: const Icon(Icons.groups),
+                title: Text(q.nombre),
+                subtitle: Text(especialidadLabel(q.especialidad)),
+                onTap: () => Navigator.pop(ctx, q),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (destino == null || !mounted) return;
+
+    final servicio = ref.read(cambioCuadrillaServiceProvider);
+    try {
+      final previos = await servicio.contarDiasPrevios(
+        colaboradorId: widget.colaboradorId,
+        obraId: widget.obraId,
+        cuadrillaOrigenId: origen?.id,
+        fechaDia: widget.diaMillis,
+      );
+      if (!mounted) return;
+
+      var diasPrevios = DiasPrevios.seQuedan;
+      if (previos > 0) {
+        final elegido = await _preguntarDiasPrevios(
+          dias: previos,
+          origen: origen?.nombre ?? 'sin cuadrilla',
+          destino: destino.nombre,
+        );
+        // Tocar fuera o "Cancelar" = no cambiar nada.
+        if (elegido == null || !mounted) return;
+        diasPrevios = elegido;
+      }
+
+      // Se toman ANTES de escribir: al cambiar de cuadrilla la fila pasa a
+      // otro grupo de la lista y su State se desecha; el aviso y el snackbar
+      // no pueden depender de que siga montada.
+      final messenger = ScaffoldMessenger.of(context);
+      final raiz = Navigator.of(context).context;
+      final cuadrillasRepo = ref.read(cuadrillaRepositoryProvider);
+      final nombre = widget.nombre;
+      final ResultadoCambioCuadrilla r;
+      try {
+        r = await servicio.cambiarDeCuadrilla(
+          colaboradorId: widget.colaboradorId,
+          obraId: widget.obraId,
+          cuadrillaOrigenId: origen?.id,
+          cuadrillaDestinoId: destino.id,
+          fechaDia: widget.diaMillis,
+          diasPrevios: diasPrevios,
+        );
+      } catch (e) {
+        debugPrint('[PaseLista] cambiar de cuadrilla: $e');
+        showAppSnackEn(
+          messenger,
+          'No se pudo cambiar a $nombre. Sigue en su cuadrilla; '
+          'intenta de nuevo.',
+          tone: SnackTone.danger,
+        );
+        return;
+      }
+      showAppSnackEn(messenger, '$nombre ahora está en ${destino.nombre}.');
+      for (final id in r.cuadrillasSinJefe) {
+        if (!raiz.mounted) break;
+        await _avisarSinJefe(raiz, cuadrillasRepo, id);
+      }
+    } catch (e) {
+      debugPrint('[PaseLista] cambiar de cuadrilla: $e');
       if (mounted) {
         showAppSnack(
           context,
-          'No se pudo mover a ${widget.nombre}. Sigue en esta obra; '
+          'No se pudo cambiar a ${widget.nombre}. Sigue en su cuadrilla; '
           'intenta de nuevo.',
           tone: SnackTone.danger,
         );
       }
     }
+  }
+
+  /// Qué hacer con los días ya registrados esta semana. Devuelve null si cancela.
+  Future<DiasPrevios?> _preguntarDiasPrevios({
+    required int dias,
+    required String origen,
+    required String destino,
+  }) {
+    final diasTxt = dias == 1 ? '1 día' : '$dias días';
+    return showModalBottomSheet<DiasPrevios>(
+      useSafeArea: true,
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: AppSpacing.allLg,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${widget.nombre} ya tiene $diasTxt de esta semana '
+                    'con $origen. ¿Con qué cuadrilla se quedan?',
+                    style: Theme.of(ctx).textTheme.titleMedium,
+                  ),
+                  AppSpacing.gapXs,
+                  Text(
+                    'La jornada y el pago no cambian, solo la cuadrilla en '
+                    'la que aparecen.',
+                    style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                      color: ctx.colores.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: Text('Se quedan con $origen'),
+              onTap: () => Navigator.pop(ctx, DiasPrevios.seQuedan),
+            ),
+            ListTile(
+              leading: const Icon(Icons.arrow_forward),
+              title: Text('Pasan a $destino'),
+              onTap: () => Navigator.pop(ctx, DiasPrevios.pasanANueva),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.close),
+              title: const Text('Cancelar, no cambiar nada'),
+              onTap: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Lo que la fila dice de su guardado, en TEXTO y no solo con un ícono de
@@ -714,6 +889,9 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
   Widget build(BuildContext context) {
     final hayNube = ref.watch(syncStatusProvider).fase != SyncFase.desconectado;
     final estado = _estadoGuardado(hayNube);
+    final usaCuadrillas = ref
+        .watch(modulosProvider)
+        .usa(ClaveModulo.cuadrillas);
     return Padding(
       padding: AppSpacing.rowLg,
       child: Column(
@@ -729,10 +907,11 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
                 tooltip: 'Acciones',
                 onSelected: (v) {
                   if (v == 'mover') _moverAObra();
+                  if (v == 'cuadrilla') _cambiarDeCuadrilla();
                   if (v == 'quitar') _quitarDeObra();
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
                     value: 'mover',
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -740,7 +919,17 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
                       title: Text('Mover a otra obra'),
                     ),
                   ),
-                  PopupMenuItem(
+                  // Con el módulo de cuadrillas apagado no se pinta (F0).
+                  if (usaCuadrillas)
+                    const PopupMenuItem(
+                      value: 'cuadrilla',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.group_outlined),
+                        title: Text('Cambiar de cuadrilla'),
+                      ),
+                    ),
+                  const PopupMenuItem(
                     value: 'quitar',
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -938,5 +1127,93 @@ class _HojaAgregarPersonaState extends ConsumerState<_HojaAgregarPersona> {
         ),
       ]),
     );
+  }
+}
+
+/// Avisa que una cuadrilla se quedó sin jefe y ofrece nombrar a otro de sus
+/// miembros. Se usa al cambiar de cuadrilla y al mover de obra a quien lo era.
+///
+/// Es función suelta y recibe el `context` del Navigator ([raiz]), no el de la
+/// fila: la escritura que la dispara re-agrupa la lista y desecha la fila, y
+/// el aviso es justo lo que no se puede perder.
+Future<void> _avisarSinJefe(
+  BuildContext raiz,
+  CuadrillaRepository repo,
+  String cuadrillaId,
+) async {
+  final todas = await repo.getAll();
+  final miembros = await repo.watchMiembros(cuadrillaId).first;
+  if (!raiz.mounted) return;
+  String? nombreCuadrilla;
+  for (final q in todas) {
+    if (q.id == cuadrillaId) nombreCuadrilla = q.nombre;
+  }
+  nombreCuadrilla ??= 'La cuadrilla';
+  final puedeNombrar = miembros.isNotEmpty;
+  final nombrar = await showDialog<bool>(
+    context: raiz,
+    builder: (ctx) => AlertDialog(
+      title: Text('$nombreCuadrilla se quedó sin jefe de cuadrilla'),
+      content: Text(
+        puedeNombrar
+            ? '¿Quieres nombrar a otro de sus integrantes ahora?'
+            : 'Ya no tiene integrantes. Cuando agregues a alguien podrás '
+                  'nombrar al jefe desde Cuadrillas.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(puedeNombrar ? 'Más tarde' : 'Cerrar'),
+        ),
+        if (puedeNombrar)
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Nombrar ahora'),
+          ),
+      ],
+    ),
+  );
+  if (nombrar != true || !raiz.mounted) return;
+  final jefe = await showModalBottomSheet<Colaborador>(
+    useSafeArea: true,
+    context: raiz,
+    builder: (ctx) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: AppSpacing.allLg,
+            child: Text(
+              'Jefe de $nombreCuadrilla',
+              style: Theme.of(ctx).textTheme.titleMedium,
+            ),
+          ),
+          const Divider(height: 1),
+          ...miembros.map(
+            (m) => ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: Text(m.nombre),
+              onTap: () => Navigator.pop(ctx, m),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (jefe == null || !raiz.mounted) return;
+  try {
+    await repo.setJefe(cuadrillaId, jefe.id);
+    if (raiz.mounted) {
+      showAppSnack(raiz, '${jefe.nombre} es ahora jefe de $nombreCuadrilla.');
+    }
+  } catch (e) {
+    debugPrint('[PaseLista] nombrar jefe: $e');
+    if (raiz.mounted) {
+      showAppSnack(
+        raiz,
+        'No se pudo nombrar al jefe. Intenta de nuevo.',
+        tone: SnackTone.danger,
+      );
+    }
   }
 }

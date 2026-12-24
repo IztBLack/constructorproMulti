@@ -15,6 +15,7 @@
 /// `snapshot-asistencia.ts`).
 
 import { createClient } from '@/lib/supabase/client';
+import { iniciarAutoEnvio } from './auto-envio';
 import {
   STORE_COLA,
   hayIdb,
@@ -188,7 +189,7 @@ type TipoError = 'transitorio' | 'permanente';
  * o `PGRST###`). Un `fetch` caído no trae `code` y sí un `TypeError: Failed to
  * fetch`. Los 5xx y el 429 son del servidor pero SÍ son transitorios.
  */
-function clasificar(e: unknown): { tipo: TipoError; mensaje: string } {
+export function clasificar(e: unknown): { tipo: TipoError; mensaje: string } {
   const err = e as { message?: string; code?: string; status?: number; name?: string } | null;
   const mensaje = err?.message?.trim() || 'Error desconocido al guardar la asistencia.';
   const code = err?.code ? String(err.code) : '';
@@ -477,81 +478,10 @@ async function flushUnaPasada(): Promise<{ enviadas: number; fallidas: number }>
 
 // ── Auto-flush ────────────────────────────────────────────────────────────
 
-/// Background Sync API no sirve para este caso: no existe en iOS Safari, que es
-/// justo el dispositivo objetivo (tablets/iPhones en obra). El flush real se
-/// dispara al cargar, al reconectar, al enfocar la pestaña y con un reintento
-/// de respaldo con backoff exponencial.
-
-const BACKOFF_BASE_MS = 5_000;
-const BACKOFF_MAX_MS = 5 * 60_000;
-
-/**
- * Arranca los disparadores automáticos. Devuelve la función de limpieza.
- * Idempotente: llamarla dos veces no duplica listeners.
- */
+/** Arranca los disparadores automáticos (ver `auto-envio.ts`). Devuelve la limpieza. */
 export function iniciarAutoFlush(): () => void {
-  if (typeof window === 'undefined') return () => {};
-
-  let vivo = true;
-  let fallosSeguidos = 0;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  const agendar = (ms: number) => {
-    if (!vivo) return;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
-      void correr();
-    }, ms);
-  };
-
-  const correr = async () => {
-    if (!vivo) return;
-    // Si IndexedDB falla a media pasada se trata como un envío fallido: sin esto,
-    // la excepción cortaba la cadena de reintentos hasta volver a abrir la app.
-    const { enviadas, fallidas } = await flush().catch(() => ({ enviadas: 0, fallidas: 1 }));
-    if (!vivo) return;
-    if (fallidas > 0) {
-      fallosSeguidos++;
-      // Backoff exponencial con techo, para no martillar la red del celular
-      // ni gastar batería cuando la obra simplemente no tiene señal.
-      agendar(Math.min(BACKOFF_BASE_MS * 2 ** (fallosSeguidos - 1), BACKOFF_MAX_MS));
-    } else {
-      fallosSeguidos = 0;
-      if (enviadas > 0) agendar(BACKOFF_BASE_MS); // pudo entrar algo más mientras
-    }
-  };
-
-  const alConectar = () => {
-    emitir({ enLinea: true });
-    fallosSeguidos = 0; // volvió la red: reintentar ya, sin esperar el backoff
-    agendar(0);
-  };
-  const alDesconectar = () => emitir({ enLinea: false });
-  const alVolverVisible = () => {
-    if (document.visibilityState === 'visible') {
-      fallosSeguidos = 0;
-      agendar(0);
-    }
-  };
-
-  window.addEventListener('online', alConectar);
-  window.addEventListener('offline', alDesconectar);
-  window.addEventListener('focus', alVolverVisible);
-  document.addEventListener('visibilitychange', alVolverVisible);
-
-  emitir({ enLinea: navigator.onLine });
   void refrescarConteo();
-  agendar(0); // flush al cargar
-
-  return () => {
-    vivo = false;
-    if (timer) clearTimeout(timer);
-    window.removeEventListener('online', alConectar);
-    window.removeEventListener('offline', alDesconectar);
-    window.removeEventListener('focus', alVolverVisible);
-    document.removeEventListener('visibilitychange', alVolverVisible);
-  };
+  return iniciarAutoEnvio(flush, (enLinea) => emitir({ enLinea })).parar;
 }
 
 /**

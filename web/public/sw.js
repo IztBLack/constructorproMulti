@@ -15,20 +15,22 @@
  * Por eso este SW solo cachea recursos públicos e inmutables:
  *   - `/_next/static/*` (assets con hash en el nombre)
  *   - `/icons/*` y el favicon
- *   - las páginas `/offline` y `/campo` (estáticas, sin datos de nadie)
+ *   - las páginas `/offline`, `/campo` y `/campo/bitacora` (estáticas, sin datos
+ *     de nadie)
  *
  * Las demás navegaciones van *siempre* a la red primero y su respuesta NUNCA se
  * guarda; si la red falla se sirve `/offline` desde el precache.
  */
 
-const CACHE = 'constructorpro-v4';
+const CACHE = 'constructorpro-v5';
 const OFFLINE_URL = '/offline';
 
-/** Pantalla de captura de campo. Se precachea porque es la única que tiene que
+/** Pantallas de captura de campo. Se precachean porque son las que tienen que
  *  poder abrirse **sin señal y con la app cerrada**: su HTML es estático y no
  *  contiene datos de ninguna empresa (ver `src/app/campo/page.tsx`), así que
- *  guardarla no rompe el aislamiento multi-tenant. */
-const CAMPO_URL = '/campo';
+ *  guardarlas no rompe el aislamiento multi-tenant. Una pantalla nueva entra
+ *  aquí solo si cumple eso. */
+const PAGINAS_CAMPO = ['/campo', '/campo/bitacora'];
 
 /** Íconos precacheados en `install`. Si alguno falta no se rompe nada. */
 const PRECACHE_URLS = [
@@ -95,11 +97,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      // `/campo` es obligatoria: si no se pudo guardar completa (señal débil), la
-      // instalación falla a propósito. Así sigue activo el SW anterior con SU
+      // Las de campo son obligatorias: si no se pudieron guardar completas (señal
+      // débil), la instalación falla a propósito. Así sigue activo el SW anterior con SU
       // copia, en vez de borrarla en `activate` y dejar al equipo sin pantalla;
       // el navegador lo reintenta en la siguiente visita.
-      await precachearPagina(cache, CAMPO_URL);
+      for (const pagina of PAGINAS_CAMPO) await precachearPagina(cache, pagina);
       await precachearPagina(cache, OFFLINE_URL).catch(() => undefined);
       await Promise.all(
         PRECACHE_URLS.map((url) =>
@@ -143,15 +145,15 @@ async function cacheFirst(event) {
   return respuesta;
 }
 
-/** ¿La petición es de la pantalla de campo (HTML o payload RSC)? */
+/** ¿La petición es de una pantalla de campo (HTML o payload RSC)? */
 function esCampo(url) {
-  return url.pathname === CAMPO_URL || url.pathname.startsWith(CAMPO_URL + '/');
+  return PAGINAS_CAMPO.includes(url.pathname);
 }
 
 /**
- * `/campo` con "cache-first + actualización en segundo plano".
+ * Pantallas de campo con "cache-first + actualización en segundo plano".
  *
- * Es la única ruta que recibe este trato, y solo puede recibirlo porque su HTML
+ * Son las únicas que reciben este trato, y solo pueden recibirlo porque su HTML
  * es estático y **no contiene datos de ninguna empresa**.
  *
  * Por qué cache-first y no network-first como el resto: al abrir la app sin
@@ -167,7 +169,7 @@ function esCampo(url) {
  * `ignoreSearch` NO se usa, y no hay que volver a ponerlo: `/campo?_rsc=…` (datos
  * internos de Next) también coincidiría con la búsqueda del HTML, y sin señal la
  * pantalla mostraba ese texto crudo en vez del pase de lista. No hace falta: las
- * navegaciones ya se guardan y se buscan bajo la clave fija `/campo`, traigan la
+ * navegaciones ya se guardan y se buscan por la ruta de la página, traigan la
  * query que traigan.
  */
 async function campoDesdeCache(event) {
@@ -175,9 +177,9 @@ async function campoDesdeCache(event) {
   const cache = await caches.open(CACHE);
   const esNavegacion = request.mode === 'navigate';
 
-  // Las navegaciones se guardan bajo una clave fija: el HTML de /campo es el
-  // mismo para cualquier usuario y cualquier query.
-  const clave = esNavegacion ? CAMPO_URL : request;
+  // Las navegaciones se guardan por su ruta, sin la query: el HTML de cada
+  // página es el mismo para cualquier usuario y cualquier query.
+  const clave = esNavegacion ? new URL(request.url).pathname : request;
   const enCache = await cache.match(clave, { ignoreVary: true });
 
   const desdeRed = fetch(request).catch(() => null);

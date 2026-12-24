@@ -47,9 +47,14 @@ class Semana {
 
   /// Lunes 00:00 de la semana que contiene [d], en epoch millis.
   static int inicioSemana(DateTime d) {
-    final base = DateTime(d.year, d.month, d.day);
-    final lunes = base.subtract(Duration(days: base.weekday - 1));
-    return lunes.millisecondsSinceEpoch;
+    // Restar días por calendario y no con Duration: cruzando un cambio de
+    // horario, `subtract(Duration(days: n))` cae a las 23:00 o a la 01:00 y el
+    // lunes 00:00 quedaba fuera del rango de la semana.
+    return DateTime(
+      d.year,
+      d.month,
+      d.day - (d.weekday - 1),
+    ).millisecondsSinceEpoch;
   }
 
   /// Domingo 23:59:59.999 de la semana, en epoch millis.

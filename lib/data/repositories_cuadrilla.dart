@@ -120,6 +120,47 @@ class CuadrillaRepository {
           .write(CuadrillaMiembroCompanion(
               fechaSalida: Value(DateTime.now().millisecondsSinceEpoch)));
 
+  /// Cierra TODA membresía vigente del colaborador salvo la de [cuadrillaDestinoId]
+  /// y lo agrega/revive en la destino. Devuelve los ids de las cuadrillas que
+  /// dejó y en las que era jefe (ya limpiadas con jefe = null).
+  ///
+  /// Cierra "todas" y no solo la de origen porque el modelo permite N:M y hay
+  /// datos viejos con la misma persona en dos cuadrillas (p. ej. tras "Mover a
+  /// otra obra"); al cambiar, debe quedar en UNA sola vigente. Si ya era miembro
+  /// vigente de la destino no se vuelve a agregar (evita reiniciar su ingreso).
+  /// Va en transacción propia; Drift la anida si el llamador ya abrió una.
+  Future<List<String>> reemplazarMembresia({
+    required String colaboradorId,
+    required String cuadrillaDestinoId,
+  }) =>
+      db.transaction(() async {
+        final vigentes = await (db.select(db.cuadrillaMiembro)
+              ..where((t) =>
+                  t.colaboradorId.equals(colaboradorId) &
+                  t.fechaSalida.isNull() &
+                  t.deletedAt.isNull()))
+            .get();
+        final yaEnDestino =
+            vigentes.any((m) => m.cuadrillaId == cuadrillaDestinoId);
+        final sinJefe = <String>[];
+        for (final m in vigentes) {
+          if (m.cuadrillaId == cuadrillaDestinoId) continue;
+          await quitarMiembro(m.cuadrillaId, colaboradorId);
+          // Un jefe que ya no es miembro dejaría la cuadrilla con un cabo ajeno.
+          final limpiadas = await (db.update(db.cuadrillas)
+                ..where((t) =>
+                    t.id.equals(m.cuadrillaId) &
+                    t.jefeColaboradorId.equals(colaboradorId)))
+              .write(const CuadrillasCompanion(jefeColaboradorId: Value(null)));
+          if (limpiadas > 0) sinJefe.add(m.cuadrillaId);
+        }
+        if (!yaEnDestino) {
+          await agregarMiembro(
+              cuadrillaId: cuadrillaDestinoId, colaboradorId: colaboradorId);
+        }
+        return sinJefe;
+      });
+
   /// Mapa colaboradorId → cuadrilla VIGENTE (la primera si estuviera en varias).
   /// Usado por el pase de lista para etiquetar la asistencia y agrupar por
   /// cuadrilla. Solo cuadrillas activas y no borradas.

@@ -45,8 +45,9 @@ móvil, y la app instalada arranca ahí.
 | Pasar lista de **varias obras** sin señal | **Sí.** `/campo` las lista todas; no hay que navegar |
 | Marcar con la pantalla ya abierta y la señal caída | **Sí.** Se encola local y se envía al reconectar |
 | Cambiar de día dentro de `/campo` sin señal | **Sí**, si ese día tiene copia guardada |
+| Escribir la **bitácora de obra con fotos** sin señal | **Sí**, en `/campo/bitacora` (pestaña «Bitácora»). Se guarda en el teléfono y se envía sola |
 | Navegar por `/admin` sin señal | **No.** Se muestra `/offline`; las pestañas de obra se desactivan y ofrecen ir a `/campo` |
-| Ver reportes, PDF, cotizaciones sin señal | **No.** Solo el pase de lista tiene cola offline |
+| Ver reportes, PDF, cotizaciones sin señal | **No.** Solo el pase de lista y la bitácora tienen cola offline |
 
 ### Por qué `/campo` vive fuera de `/admin`
 
@@ -78,8 +79,12 @@ Conviene hacerlo al instalar la app, antes de salir a obra.
 | `src/app/campo/` | **Pantalla de campo**: pase de lista unificado, renderizado en cliente |
 | `src/lib/data/pase-lista-cliente.ts` | Carga desde el navegador: obras activas, personal por día, asistencias |
 | `src/lib/offline/snapshot-pase-lista.ts` | Copia local por día + guarda multi-tenant offline |
+| `src/app/campo/bitacora/` | **Bitácora de campo**: formulario, fotos y lo que falta por enviar |
+| `src/lib/offline/cola-bitacora.ts` | Borrador, cola y envío de la bitácora |
+| `src/lib/offline/auto-envio.ts` | Cuándo se reintenta; lo comparten las dos colas |
+| `src/components/offline/nav-campo.tsx` | Pestañas de campo. Arranca el envío de la bitácora aunque solo se abra el pase de lista |
 | `src/app/manifest.ts` | Manifest (nombre, íconos, `display: standalone`, `start_url: /campo`) |
-| `public/sw.js` | Service worker. Cachea **solo** estáticos, íconos, `/offline` y `/campo` |
+| `public/sw.js` | Service worker. Cachea **solo** estáticos, íconos, `/offline`, `/campo` y `/campo/bitacora` |
 | `public/icons/` | 192, 512, maskable y apple-touch-icon, derivados del ícono de la app Flutter |
 | `src/components/pwa/registrar-sw.tsx` | Registra el SW (solo en producción) y pide `storage.persist()` |
 | `src/components/pwa/aviso-instalar.tsx` | Aviso de instalación, con ramas para iOS/Safari, iOS/otro navegador y Chromium |
@@ -138,7 +143,22 @@ marcarle tres jornadas en un día.
 - Sin copia del día, `/campo` usa la lista de gente del último día guardado (solo para
   hoy en adelante, sin marcas). La sesión guardada vale sin red aunque el token venciera.
 
-## 7. Pendiente de probar en dispositivo real
+## 7. Cómo se comporta la cola de la bitácora
+
+Mismas reglas que el móvil (`lib/core/sync/bitacora_sync.dart`) y que la base (0041):
+
+- Todo se guarda mientras se escribe, fotos incluidas: al abrir la cámara, iOS puede
+  cerrar la app. Cada foto se reduce a 1600 px y JPEG antes de guardarse (~0.5 MB).
+- Se envía la entrada y después cada foto. **Nada se borra del teléfono hasta que el
+  servidor lo confirma**; reintentar no duplica, porque ids y rutas se fijan al capturar.
+- Cada entrada sale **solo con la cuenta que la capturó**, aunque la otra sea de la misma
+  empresa: la base firma la entrada con quien la envía.
+- Las 24 h para corregirla cuentan desde que **llega** al servidor. Si se cierra con fotos
+  por subir, la pantalla ofrece mandarlas en una entrada nueva.
+- Sale sin publicar al cliente; eso lo decide la oficina en el panel.
+- Una vez guardada no se edita en el teléfono: se corrige en el panel ya enviada.
+
+## 8. Pendiente de probar en dispositivo real
 
 Nada de esto se pudo verificar automáticamente (hace falta un iPhone y una sesión):
 
@@ -149,3 +169,5 @@ Nada de esto se pudo verificar automáticamente (hace falta un iPhone y una sesi
 - [ ] Al reconectar, `updated_at` en Supabase es la hora de **captura**, no la de envío.
 - [ ] Usuario A marca sin señal → cierra sesión → entra usuario B → las marcas de A no se suben.
 - [ ] Tableta dormida un fin de semana: el token expirado no bloquea la cola en error permanente.
+- [ ] Bitácora: tomar fotos con la cámara desde la app instalada, sin señal, cerrarla, abrirla y reconectar.
+- [ ] Bitácora: fotos HEIC de la galería se guardan como JPEG y con la orientación correcta.
