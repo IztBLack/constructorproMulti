@@ -39,6 +39,7 @@ part 'app_database.g.dart';
   BitacoraAclaracion,
   ListaMaterial,
   ListaMaterialRenglon,
+  ProyeccionGuardada,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
@@ -69,7 +70,7 @@ class AppDatabase extends _$AppDatabase {
   static final Set<String> columnasPorLlenar = <String>{};
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -482,6 +483,24 @@ class AppDatabase extends _$AppDatabase {
             }
             if (!await _tablaExiste('lista_material_renglon')) {
               await m.createTable(listaMaterialRenglon);
+            }
+            await _instalarTriggersSync();
+          }
+
+          // v16 → v17: proyecciones de nómina guardadas con nombre (Supabase
+          // 0051; la tabla ya existía en producción). Tabla NUEVA: no toca ni
+          // una fila existente. Va en `SyncService.pushOrder` desde el día uno
+          // porque su espejo ya está en el servidor.
+          //
+          // `createTable` no instala el trigger `mark_pending`: sin reinstalar,
+          // renombrar una proyección no la marcaría `pending` y no subiría.
+          //
+          // Esta rama nació como «v14» en agosto, pero ese número (y el 15 y
+          // el 16) ya los publicó la app en los teléfonos; reusarlo dejaría a
+          // la 1.9.0 sin crear la tabla. Por eso entra como v17.
+          if (from < 17) {
+            if (!await _tablaExiste('proyeccion_guardada')) {
+              await m.createTable(proyeccionGuardada);
             }
             await _instalarTriggersSync();
           }

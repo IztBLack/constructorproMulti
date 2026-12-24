@@ -78,6 +78,16 @@ bool puedeVerSueldosSegunRol(String? rol) {
   return _rolesSueldos.contains(rol);
 }
 
+/// ¿Puede escribir sueldos, plantilla y proyecciones guardadas?
+///
+/// Lista blanca igual a la RLS de `colaborador_sueldo`, `colaboradores`,
+/// `puestos` y `proyeccion_guardada`: solo admin y supervisor. El residente SÍ
+/// edita su obra, pero esas tablas se las rechaza el servidor (0042, 0051), y
+/// una escritura rechazada se queda viva solo en su teléfono. Sin rol (uso local
+/// sin cuenta) se concede, como en el resto.
+bool puedeEditarSueldosSegunRol(String? rol) =>
+    rol == null || rol.isEmpty || rol == 'admin' || rol == 'supervisor';
+
 /// Rol del usuario actual, resuelto desde Supabase (`usuarios_empresa`, igual
 /// que `resolverEmpresaYsellar`) y cacheado en SharedPreferences para funcionar
 /// offline.
@@ -121,6 +131,14 @@ final puedeEditarOperacionProvider = Provider<bool>((ref) {
   return ref.watch(rolUsuarioProvider).maybeWhen(
         data: puedeEditarOperacionSegunRol,
         orElse: () => true,
+      );
+});
+
+/// Ver [puedeEditarSueldosSegunRol]. Mientras el rol carga se niega.
+final puedeEditarSueldosProvider = Provider<bool>((ref) {
+  return ref.watch(rolUsuarioProvider).maybeWhen(
+        data: puedeEditarSueldosSegunRol,
+        orElse: () => false,
       );
 });
 

@@ -8,17 +8,31 @@ import { formatCurrency } from '@/lib/data/format';
 import {
   ETIQUETA_AJUSTE,
   calcularProyeccion,
+  escenarioVacio,
   fechaDelDia,
   indiceDiaSemana,
+  cuadrillaEfectiva,
   obraBaseEfectiva,
+  conPlazas,
+  conSueldo,
+  plazasComoColaboradores,
   participantesDeObra,
   sinParticipante,
   type AjusteProyeccion,
   type DestinoAjuste,
   type ProyeccionEstado,
+  type SueldoProyectado,
 } from '@/lib/data/proyeccion-nomina';
 import type { Asistencia, Colaborador, Destajo, Puesto } from '@/lib/data/types';
 import { medianocheMx, partesTz, sumarDiasCalendario } from '@/lib/data/tz';
+import { abrirProyeccion } from './actions';
+import { ProyeccionesGuardadas } from './proyecciones-guardadas';
+import type { ProyeccionResumen } from '@/lib/data/proyeccion-guardada';
+import { FOCO } from './estilos';
+import { serializarEscenario } from '@/lib/data/proyeccion-contrato';
+import { ModalRedondeo } from './modal-redondeo';
+import { ModalAgregarMasivo } from './modal-agregar-masivo';
+import { fueRedondeado, resumenCorto, vistaRedondeada } from '@/lib/data/redondeo';
 import { FichaPersona } from './ficha-persona';
 import { GestorParticipantes } from './gestor-participantes';
 import { ModalAjuste } from './modal-ajuste';
@@ -41,6 +55,12 @@ interface Props {
   cuadrillaPorColaborador: Record<string, string>;
   nombreObra: Record<string, string>;
   nombreCuadrilla: Record<string, string>;
+  /// ¿El rol puede GUARDAR escenarios? El contador entra a mirar y no arma.
+  puedeEditar: boolean;
+  /// `?abrir=<id>&modo=ver|editar`: la proyección que hay que cargar al entrar.
+  /// Llega por la URL porque abrir una de OTRA semana obliga a navegar, y el
+  /// estado en memoria no sobrevive a la navegación.
+  abrirAlEntrar: { id: string; soloLectura: boolean } | null;
 }
 
 export function TablaProyeccion(props: Props) {
@@ -56,6 +76,8 @@ export function TablaProyeccion(props: Props) {
     cuadrillaPorColaborador,
     nombreObra,
     nombreCuadrilla,
+    puedeEditar,
+    abrirAlEntrar,
   } = props;
 
   const router = useRouter();
@@ -82,7 +104,7 @@ export function TablaProyeccion(props: Props) {
       destajoCapturado[d.colaborador_id] = (destajoCapturado[d.colaborador_id] ?? 0) + d.monto;
     }
     return {
-      lunesMs,
+      ...escenarioVacio(lunesMs),
       participantes: activos.map((c) => c.id),
       // Cada quien arranca con los días que de verdad trabaja, no con «todos
       // L–S»: así el número de la primera pantalla ya es defendible.
@@ -93,21 +115,46 @@ export function TablaProyeccion(props: Props) {
         ]),
       ),
       destajoEstimado: destajoCapturado,
-      salarioOverride: {},
-      ajustes: [],
-      simularCompleta: false,
-      obraPorDia: {},
-      obraBase: {},
     };
   }, [colaboradores, obraPorColaborador, destajos, lunesMs]);
 
-  const [estado, setEstado] = useState<ProyeccionEstado>(estadoInicial);
+  /// La proyección guardada que está abierta, si hay alguna.
+  const [sesion, setSesion] = useState<{
+    id: string;
+    nombre: string;
+    soloLectura: boolean;
+  } | null>(null);
+  const [guardadasAbierto, setGuardadasAbierto] = useState(false);
+  const [redondeoAbierto, setRedondeoAbierto] = useState(false);
+  const [masivoAbierto, setMasivoAbierto] = useState(false);
+  const [errorSesion, setErrorSesion] = useState<string | null>(null);
+
+  const soloLectura = sesion?.soloLectura ?? false;
+
+  const [estado, setEstadoCrudo] = useState<ProyeccionEstado>(estadoInicial);
+
+  /// **EL CANDADO DE SOLO LECTURA VIVE AQUÍ**, no en cada botón.
+  ///
+  /// Hay catorce puntos que mutan el escenario, y el que se olvidara sería una
+  /// edición silenciosa sobre una cuenta que alguien ya dio por buena. Con el
+  /// candado en el único setter, una mutación nueva nace protegida sin que nadie
+  /// tenga que acordarse. La UI además apaga los controles, pero eso es cortesía.
+  /// Mismo razonamiento que el notifier del móvil.
+  const setEstado: typeof setEstadoCrudo = (accion) => {
+    if (soloLectura) return;
+    setEstadoCrudo(accion);
+  };
 
   /// Dónde trabaja cada quien, ya con lo que el escenario haya asignado encima
   /// (para quien no tenía obra en el sistema). Todo lo demás parte de aquí.
   const obraDe = useMemo(
     () => obraBaseEfectiva(estado, obraPorColaborador),
     [estado, obraPorColaborador],
+  );
+
+  const cuadrillaDe = useMemo(
+    () => cuadrillaEfectiva(estado, cuadrillaPorColaborador),
+    [estado, cuadrillaPorColaborador],
   );
 
   /// ¿El usuario ya invirtió trabajo aquí? Decide si se le pregunta antes de
@@ -123,29 +170,45 @@ export function TablaProyeccion(props: Props) {
     [estado, obraFiltro, obraDe],
   );
 
+  /// El catálogo MÁS las plazas disfrazadas de colaborador. El calculador solo
+  /// arma renglones de los participantes que encuentra aquí, así que una plaza
+  /// que no se cuele en esta lista simplemente no existiría para el total.
+  const colaboradoresConPlazas = useMemo(
+    () => [...colaboradores, ...plazasComoColaboradores(estado)],
+    [colaboradores, estado],
+  );
+
   const resultado = useMemo(
     () =>
       calcularProyeccion({
         estado: { ...estado, participantes: participantesVisibles },
-        colaboradores,
+        colaboradores: colaboradoresConPlazas,
         puestos,
         asistenciasReales: asistencias,
         destajosReales: destajos,
-        cuadrillaPorColaborador,
+        cuadrillaPorColaborador: cuadrillaDe,
         obraPorColaborador: obraDe,
         obraFiltro: obraFiltro || null,
       }),
     [
       estado,
       participantesVisibles,
-      colaboradores,
+      colaboradoresConPlazas,
       puestos,
       asistencias,
       destajos,
-      cuadrillaPorColaborador,
+      cuadrillaDe,
       obraDe,
       obraFiltro,
     ],
+  );
+
+  /// El resultado visto a traves del redondeo. `resultado` sigue siendo el
+  /// exacto: esto solo decide QUE numero se enseña en cada lugar, y guarda los
+  /// dos para poder poner el original debajo del redondeado.
+  const vista = useMemo(
+    () => vistaRedondeada(resultado, estado.redondeo),
+    [resultado, estado.redondeo],
   );
 
   // ── Delta: decir QUÉ cambió, no solo cambiar el número ───────────────────
@@ -253,16 +316,6 @@ export function TablaProyeccion(props: Props) {
     }));
   }
 
-  function setSalario(colaboradorId: string, valor: number | null) {
-    setEstado((e) => ({
-      ...e,
-      salarioOverride:
-        valor === null
-          ? sinClave(e.salarioOverride, colaboradorId)
-          : { ...e.salarioOverride, [colaboradorId]: valor },
-    }));
-  }
-
   /// Presta (o devuelve) un día de una persona a otra obra.
   ///
   /// Mover un día lo marca además como asistido: si dices «el jueves se va a
@@ -350,10 +403,112 @@ export function TablaProyeccion(props: Props) {
     });
   }
 
+  /// Aplica el carrito de la hoja masiva en UN solo cambio de estado.
+  ///
+  /// Uno y no N: si cada persona y cada plaza fuera su propio `setEstado`, el
+  /// «Deshacer» de quien se arrepiente tendría que tocarse siete veces para
+  /// revertir «cuatro maestros y tres ayudantes».
+  function agregarEnMasa(params: {
+    personas: string[];
+    plazas: { puestoId: string; cuantas: number; sueldo: SueldoProyectado }[];
+    obraId: string | null;
+  }) {
+    setEstado((e) => {
+      let siguiente = e;
+
+      for (const id of params.personas) {
+        const c = colaboradores.find((x) => x.id === id);
+        const dias = Array.from(
+          { length: Math.min(Math.max(c?.dias_semana ?? 6, 1), 7) },
+          (_, i) => i,
+        );
+        siguiente = {
+          ...siguiente,
+          participantes: [...siguiente.participantes, id],
+          diasProyectados: { ...siguiente.diasProyectados, [id]: dias },
+          obraBase: params.obraId
+            ? { ...siguiente.obraBase, [id]: params.obraId }
+            : siguiente.obraBase,
+        };
+      }
+
+      for (const r of params.plazas) {
+        siguiente = conPlazas(siguiente, {
+          puestoId: r.puestoId,
+          puestoNombre: puestos.find((p) => p.id === r.puestoId)?.nombre ?? 'Plaza',
+          cuantas: r.cuantas,
+          sueldo: r.sueldo,
+          obraId: params.obraId,
+          // Los de SU sueldo, no lunes a sábado para todos: el diario ya sale de
+          // dividir entre esos días (espejo de `conPlazas` del móvil).
+          dias: Array.from({ length: r.sueldo.diasSemana }, (_, i) => i),
+        }).estado;
+      }
+
+      return siguiente;
+    });
+    setMasivoAbierto(false);
+  }
+
+  // ── Abrir una proyección guardada ────────────────────────────────────────
+
+  /// Carga el escenario de una fila en la pantalla.
+  ///
+  /// `setEstadoCrudo` y no `setEstado`: cargar NO es mutar. Abrir una proyección
+  /// para consultar tiene que poder escribir el escenario una vez, o el candado
+  /// impediría justo la operación que lo enciende.
+  async function cargar(id: string, soloLecturaPedida: boolean) {
+    setErrorSesion(null);
+    const r = await abrirProyeccion(id);
+    if (!r.proyeccion) {
+      setErrorSesion(r.error ?? 'No se pudo abrir.');
+      return;
+    }
+    setEstadoCrudo(r.proyeccion.estado);
+    setObraFiltro(r.proyeccion.obraFiltro);
+    setSesion({
+      id: r.proyeccion.id,
+      nombre: r.proyeccion.nombre,
+      // Quien no puede editar abre siempre para consultar, aunque pida editar:
+      // el servidor lo rechazaría igual y es mejor decirlo antes.
+      soloLectura: soloLecturaPedida || !puedeEditar,
+    });
+    setGuardadasAbierto(false);
+  }
+
+  /// Se ejecuta una sola vez, cuando la URL trae `?abrir=`.
+  const yaAbrio = useRef(false);
+  useEffect(() => {
+    if (!abrirAlEntrar || yaAbrio.current) return;
+    yaAbrio.current = true;
+    void cargar(abrirAlEntrar.id, abrirAlEntrar.soloLectura);
+    // `cargar` depende de props estables durante la vida del componente y el
+    // guard de `yaAbrio` garantiza una sola pasada.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirAlEntrar]);
+
+  /// Abrir desde la lista. Si la proyección es de OTRA semana hay que navegar,
+  /// porque la semana vive en la URL y los datos capturados se leen en el
+  /// servidor. El id viaja en la URL para que al volver a montar se cargue sola;
+  /// intentar conservarlo en memoria no funcionaría: la navegación la tira.
+  function abrirDesdeLista(resumen: ProyeccionResumen, soloLecturaPedida: boolean) {
+    if (resumen.lunesMs !== lunesMs) {
+      const modo = soloLecturaPedida ? 'ver' : 'editar';
+      router.push(
+        `/admin/proyeccion?semana=${resumen.lunesMs}&abrir=${resumen.id}&modo=${modo}`,
+      );
+      return;
+    }
+    void cargar(resumen.id, soloLecturaPedida);
+  }
+
   /// Tira el escenario y vuelve a la siembra. Pregunta, porque se lleva por
   /// delante los días, los salarios, los préstamos y los ajustes.
   function reiniciar() {
-    setEstado(estadoInicial);
+    // `setEstadoCrudo`: empezar de nuevo SALE de la proyección abierta, así que
+    // el candado no aplica — no se está editando la guardada, se está soltando.
+    setEstadoCrudo(estadoInicial);
+    setSesion(null);
     setConfirmarReinicio(false);
   }
 
@@ -376,7 +531,14 @@ export function TablaProyeccion(props: Props) {
       const res = await fetch('/admin/proyeccion/pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ estado, obraFiltro: obraFiltro || null }),
+        // Se manda SERIALIZADO, con el mismo formato que la columna guardada:
+        // asi el servidor lo lee con `deserializarEscenario`, que ya esta
+        // probado, en vez de con un segundo lector escrito a mano —que fue
+        // justo como el PDF se quedo sin plazas ni redondeo.
+        body: JSON.stringify({
+          estado: serializarEscenario(estado),
+          obraFiltro: obraFiltro || null,
+        }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({ error: 'No se pudo generar el PDF.' }));
@@ -445,6 +607,7 @@ export function TablaProyeccion(props: Props) {
     <div className="space-y-4">
       <TarjetaEscenario
         resultado={resultado}
+        vista={vista}
         delta={delta}
         rangoTexto={rangoTexto}
         obraNombre={obraFiltro ? nombreObra[obraFiltro] ?? '' : ''}
@@ -485,6 +648,9 @@ export function TablaProyeccion(props: Props) {
           Participantes · {estado.participantes.length}
         </Button>
         <Ayuda clave="proyeccion.participantes" />
+        <Button variant="secondary" size="sm" onClick={() => setMasivoAbierto(true)}>
+          Agregar varios
+        </Button>
 
         <span data-guia="proyeccion-rellenar" className="ml-auto flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => rellenar('lunesASabado')}>
@@ -513,15 +679,61 @@ export function TablaProyeccion(props: Props) {
         <Button variant="secondary" size="sm" onClick={irASemanaActual}>
           Ir a la semana actual
         </Button>
+        <Button variant="secondary" size="sm" onClick={() => setRedondeoAbierto(true)}>
+          {resumenCorto(estado.redondeo)}
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => setGuardadasAbierto(true)}>
+          Guardadas
+        </Button>
         <Button
           variant="secondary"
           size="sm"
           onClick={() => setConfirmarReinicio(true)}
-          disabled={!tocado}
+          disabled={!tocado && !sesion}
         >
-          Reiniciar la proyección
+          {sesion ? 'Empezar de nuevo' : 'Reiniciar la proyección'}
         </Button>
       </div>
+
+      {/* Qué proyección se está viendo, y si se puede tocar. Va arriba de la
+          tabla porque el candado explica por qué los controles no responden:
+          sin este renglón, «no me deja palomear» parece una falla. */}
+      {sesion && (
+        <div
+          className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
+            soloLectura
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-neutral-200 bg-neutral-50 text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200'
+          }`}
+        >
+          <span>
+            {soloLectura ? 'Consultando' : 'Editando'} <strong>«{sesion.nombre}»</strong>
+            {soloLectura && ' · abierta solo para mirar, no se puede modificar'}
+          </span>
+          {soloLectura && puedeEditar && (
+            <button
+              type="button"
+              onClick={() => setSesion({ ...sesion, soloLectura: false })}
+              className={`rounded border border-amber-300 px-2 py-0.5 text-xs ${FOCO}`}
+            >
+              Editarla
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSesion(null)}
+            className={`ml-auto rounded border border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700 ${FOCO}`}
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {errorSesion && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {errorSesion}
+        </p>
+      )}
 
       {avisoColumna && (
         <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -595,6 +807,7 @@ export function TablaProyeccion(props: Props) {
                 key={g.clave || 'todos'}
                 nombre={g.nombre}
                 items={g.items}
+                vista={vista}
                 agrupar={agrupar}
                 nombreObra={nombreObra}
                 onAlternarDia={alternarDia}
@@ -649,10 +862,12 @@ export function TablaProyeccion(props: Props) {
                 Total por día
               </td>
               <td />
-              {resultado.totalPorDia.map((monto, i) => (
+              {resultado.totalPorDia.map((_, i) => (
                 <td key={i} className="px-1 py-2 text-center">
                   <span className="block text-xs font-bold tabular-nums text-neutral-900">
-                    {resultado.personasPorDia[i] === 0 ? '—' : compacto(monto)}
+                    {resultado.personasPorDia[i] === 0
+                      ? '—'
+                      : compacto(vista.costoDia(i).mostrado)}
                   </span>
                   <span className="block text-[10px] text-neutral-500">
                     {resultado.personasPorDia[i] === 0 ? '' : `${resultado.personasPorDia[i]}p`}
@@ -663,12 +878,32 @@ export function TablaProyeccion(props: Props) {
                 {sinCeros(resultado.diasHombre)}
               </td>
               <td className="px-3 py-2 text-right text-base font-bold tabular-nums text-neutral-900">
-                {formatCurrency(resultado.total)}
+                {formatCurrency(vista.total.mostrado)}
+                {/* El exacto NO desaparece: se queda debajo, chiquito. Guardar
+                    solo la cifra redondeada y perder la buena es el error
+                    clasico de esto. */}
+                {fueRedondeado(vista.total) && (
+                  <span className="block text-[10px] font-normal text-neutral-500">
+                    exacto {formatCurrency(vista.total.exacto)}
+                  </span>
+                )}
               </td>
             </tr>
           </tfoot>
         </table>
       </div>
+
+      {vista.activo && (
+        <p className="text-xs text-neutral-500">
+          {vista.leyenda}
+          {!vista.totalCuadra && (
+            <span className="ml-1 text-amber-700">
+              El total se redondea por encima de rayas ya redondeadas, así que no
+              es exactamente su suma.
+            </span>
+          )}
+        </p>
+      )}
 
       <p className="text-xs text-neutral-500">
         La proyección trae a todos los colaboradores asignados a una obra activa.
@@ -696,7 +931,10 @@ export function TablaProyeccion(props: Props) {
           prestamos={estado.obraPorDia[renglonAbierto.colaborador.id] ?? {}}
           onMoverDia={(d, obra) => moverDia(renglonAbierto.colaborador.id, d, obra)}
           onAlternarDia={(d) => alternarDia(renglonAbierto.colaborador.id, d)}
-          onSalario={(v) => setSalario(renglonAbierto.colaborador.id, v)}
+          sueldo={estado.sueldoOverride[renglonAbierto.colaborador.id] ?? null}
+          onSueldo={(sueldo) =>
+            setEstado((e) => conSueldo(e, renglonAbierto.colaborador.id, sueldo))
+          }
           onDestajo={(v) => setDestajo(renglonAbierto.colaborador.id, v)}
           onSimularCompleta={(v) => setEstado((e) => ({ ...e, simularCompleta: v }))}
           onNuevoAjuste={() =>
@@ -719,6 +957,53 @@ export function TablaProyeccion(props: Props) {
             setFichaAbierta(null);
           }}
           onCerrar={() => setFichaAbierta(null)}
+        />
+      )}
+
+      {masivoAbierto && (
+        <ModalAgregarMasivo
+          colaboradores={colaboradores}
+          puestos={puestos}
+          participantes={estado.participantes}
+          obras={Object.entries(nombreObra).map(([id, nombre]) => ({ id, nombre }))}
+          obraSugerida={obraFiltro || null}
+          onAplicar={agregarEnMasa}
+          onCerrar={() => setMasivoAbierto(false)}
+        />
+      )}
+
+      {redondeoAbierto && (
+        <ModalRedondeo
+          config={estado.redondeo}
+          resultado={resultado}
+          soloLectura={soloLectura}
+          onGuardar={(redondeo) => {
+            setEstado((e) => ({ ...e, redondeo }));
+            setRedondeoAbierto(false);
+          }}
+          onCerrar={() => setRedondeoAbierto(false)}
+        />
+      )}
+
+      {guardadasAbierto && (
+        <ProyeccionesGuardadas
+          estado={estado}
+          obraFiltro={obraFiltro}
+          totalActual={resultado.total}
+          personasActuales={estado.participantes.length}
+          sesionId={sesion?.id ?? null}
+          sesionNombre={sesion?.nombre ?? null}
+          soloLectura={soloLectura}
+          puedeEditar={puedeEditar}
+          onAbrir={abrirDesdeLista}
+          onSesion={(id, nombre) =>
+            setSesion(
+              id && nombre !== null
+                ? { id, nombre, soloLectura: false }
+                : null,
+            )
+          }
+          onCerrar={() => setGuardadasAbierto(false)}
         />
       )}
 
@@ -806,6 +1091,7 @@ export function TablaProyeccion(props: Props) {
 /// la pantalla antes del primer renglón, y la leyenda no existía en ningún lado.
 function TarjetaEscenario(props: {
   resultado: ReturnType<typeof calcularProyeccion>;
+  vista: ReturnType<typeof vistaRedondeada>;
   delta: number | null;
   rangoTexto: string;
   /// Nombre de la obra que se está viendo, o vacío si son todas.
@@ -815,7 +1101,7 @@ function TarjetaEscenario(props: {
   onSimularCompleta: (v: boolean) => void;
   onSemana: (dir: number) => void;
 }) {
-  const { resultado: r, delta, simularCompleta } = props;
+  const { resultado: r, vista, delta, simularCompleta } = props;
   const [leyendaAbierta, setLeyendaAbierta] = useState(false);
 
   return (
@@ -859,8 +1145,13 @@ function TarjetaEscenario(props: {
           <Ayuda clave="proyeccion.raya" className="normal-case" />
         </span>
         <span className="text-3xl font-bold tabular-nums text-neutral-900">
-          {formatCurrency(r.total)}
+          {formatCurrency(vista.total.mostrado)}
         </span>
+        {fueRedondeado(vista.total) && (
+          <span className="text-xs text-neutral-500">
+            exacto {formatCurrency(vista.total.exacto)}
+          </span>
+        )}
         {/* Decir QUÉ cambió, no solo cambiar el número. */}
         {delta !== null && (
           <span
@@ -949,14 +1240,17 @@ function Muestra(props: { clase: string; simbolo: string; texto: string }) {
 function GrupoFilas(props: {
   nombre: string | null;
   items: ReturnType<typeof calcularProyeccion>['renglones'];
+  vista: ReturnType<typeof vistaRedondeada>;
   agrupar: Agrupar;
   nombreObra: Record<string, string>;
   onAlternarDia: (id: string, dia: number) => void;
   onAbrirFicha: (id: string) => void;
   onAjusteCuadrilla: (id: string, nombre: string) => void;
 }) {
-  const { nombre, items, agrupar } = props;
-  const subtotal = items.reduce((a, r) => a + r.total, 0);
+  const { nombre, items, agrupar, vista } = props;
+  // El subtotal suma lo que se ENSEÑA en cada renglón, no los exactos: si no,
+  // no cuadraría con los renglones que tiene encima.
+  const subtotal = vista.subtotalDe(items).mostrado;
   const cuadrillaId = agrupar === 'cuadrilla' ? items[0]?.cuadrillaId ?? null : null;
 
   return (
@@ -1045,7 +1339,12 @@ function GrupoFilas(props: {
           </td>
 
           <td className="px-3 py-2 text-right font-semibold tabular-nums text-neutral-900">
-            {formatCurrency(r.total)}
+            {formatCurrency(vista.raya(r).mostrado)}
+            {fueRedondeado(vista.raya(r)) && (
+              <span className="block text-[10px] font-normal text-neutral-500">
+                {formatCurrency(vista.raya(r).exacto)}
+              </span>
+            )}
           </td>
         </tr>
       ))}
@@ -1129,8 +1428,3 @@ function compacto(v: number): string {
 
 /// Copia del objeto sin una clave, sin dejar variables sueltas que el linter
 /// marque como no usadas.
-function sinClave<T>(obj: Record<string, T>, clave: string): Record<string, T> {
-  const copia = { ...obj };
-  delete copia[clave];
-  return copia;
-}
