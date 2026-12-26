@@ -324,8 +324,8 @@ class _CloudSyncScreenState extends ConsumerState<CloudSyncScreen> {
         title: const Text('Cerrar sesión'),
         content: Text(sinSubir > 0
             ? 'Hay $sinSubir cambio(s) que todavía no suben a la nube. Se '
-                'quedan guardados en este teléfono y subirán cuando vuelvas a '
-                'entrar con esta cuenta.\n\n'
+                'quedan guardados en este teléfono y se intentará subirlos '
+                'cuando vuelvas a entrar con esta cuenta.\n\n'
                 'Si alguien entra con otra cuenta en este teléfono, tendrá que '
                 'decidir si los descarta.'
             : 'Todo lo de este teléfono ya está en la nube. Para volver a '
@@ -497,7 +497,8 @@ class _CloudSyncScreenState extends ConsumerState<CloudSyncScreen> {
           'quedó atorado.'
           '${sinSubir > 0 ? '\n\nOjo: hay $sinSubir cambio(s) que todavía no '
               'suben y se perderían. Si son tuyos, cancela y toca '
-              '"Sincronizar ahora" primero.' : ''}',
+              '"Sincronizar ahora" primero. Lo que siga sin subir después de '
+              'sincronizar solo existe en este teléfono.' : ''}',
         ),
         actions: [
           TextButton(

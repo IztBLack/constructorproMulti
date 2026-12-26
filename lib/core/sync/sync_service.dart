@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../data/nomina_en_caja.dart';
 import '../../domain/sync/rechazos_sync.dart';
 import '../db/app_database.dart';
 import 'bitacora_sync.dart';
@@ -40,8 +41,9 @@ enum SyncOutcome {
 ///   de FK** (padres→hijos), upsert idempotente por PK.
 /// - **Pull incremental** por tabla con cursor `server_updated_at` (árbitro =
 ///   reloj del servidor); upsert local marcando `synced`.
-/// - **LWW por fila:** en pull, si la fila local está `pending` y su `updated_at`
-///   es más nuevo que el del servidor, se conserva el cambio local (se empuja luego).
+/// - **LWW por fila:** en pull, si la fila local no ha subido (`pending`, `error`
+///   o `conflict`) y su `updated_at` es más nuevo que el del servidor, se
+///   conserva el cambio local (se empuja luego, o espera la decisión).
 /// - **Tombstones:** `deleted_at` viaja como un campo más; nunca se borra físico.
 ///
 /// Las EDICIONES sí se sincronizan: el trigger `trg_<tabla>_mark_pending`
@@ -203,9 +205,14 @@ class SyncService {
   /// que un alta necesita para pasar una regla del servidor: al resolver un
   /// conflicto de jornada, la baja del registro rival debe llegar ANTES del
   /// registro que la reemplaza, o el servidor volvería a rechazarlo.
+  ///
+  /// En `asistencias` van después las fracciones menores, por la misma regla de
+  /// 1 jornada: si alguien regresa de la obra B a la A el mismo día, B=0 tiene
+  /// que llegar antes que A=1. Las filas se suben una por una en este orden.
   static String sqlCandidatosPush(String tabla) =>
       "SELECT * FROM $tabla WHERE sync_status IN ('pending', 'error') "
-      "ORDER BY (deleted_at IS NULL) ASC";
+      "ORDER BY (deleted_at IS NULL) ASC"
+      "${tabla == 'asistencias' ? ', fraccion ASC' : ''}";
 
   /// El `UPDATE` con el que [_llenarColumnaNueva] copia a una fila local el
   /// valor que el servidor ya tenía en una columna recién migrada.
@@ -398,6 +405,13 @@ class SyncService {
           if (!esTablaInexistente(e)) rethrow;
           debugPrint('[SyncService] PULL $t: la tabla aún no existe en el servidor');
         }
+      }
+
+      // 3) Las nóminas guardadas con el id viejo (`nom_…`), que nunca subían.
+      //    Va después del pull para no duplicar las que ya estén en la web, y
+      //    se suben aquí mismo: si no, este ciclo diría "subida completa".
+      if (await NominaEnCaja(db).repararIdsViejos() > 0) {
+        erroresPush += await _pushTabla('movimientos', empresaId);
       }
 
       await _diagnosticoAsistencias();
@@ -621,6 +635,62 @@ class SyncService {
   }
 
   // ---------------- PUSH ----------------
+  /// Columnas que existen en el teléfono pero no en el servidor. Mandarlas hace
+  /// que PostgREST rechace la fila entera (PGRST204). `SyncCols` le pone
+  /// `created_at` a todas las tablas y `obra_caja_nota` (0023) no la tiene.
+  static const _columnasSoloLocales = {
+    'obra_caja_nota': {'created_at'},
+  };
+
+  /// La fila tal como está ahora en la base, o null si ya no existe.
+  Future<Map<String, Object?>?> _filaLocal(
+      String name, List<String> pk, Map<String, Object?> llave) async {
+    final row = await db.customSelect(
+      "SELECT * FROM $name WHERE ${pk.map((c) => '$c = ?').join(' AND ')}",
+      variables: pk.map<Variable>((c) => Variable(llave[c])).toList(),
+    ).getSingleOrNull();
+    return row?.data;
+  }
+
+  /// ¿Son la misma versión? Compara todas las columnas y no solo `updated_at`:
+  /// ese reloj va en milisegundos, y dos ediciones pueden caer en el mismo.
+  static bool _mismaVersion(
+      Map<String, Object?>? actual, Map<String, Object?> enviada) {
+    if (actual == null) return false;
+    return mapEquals({...actual}..remove('sync_status'),
+        {...enviada}..remove('sync_status'));
+  }
+
+  /// Escribe el resultado del envío ([set] y [args]) solo si la fila sigue
+  /// igual a la [enviada]. Si alguien la editó mientras viajaba, no la toca:
+  /// sigue `pending` y la versión nueva sube en el siguiente ciclo.
+  Future<void> _marcarSiNoCambio(TableInfo t, List<String> pk,
+          Map<String, Object?> enviada, String set, List<Object?> args) =>
+      db.transaction(() async {
+        final name = t.actualTableName;
+        if (!_mismaVersion(await _filaLocal(name, pk, enviada), enviada)) {
+          debugPrint('[SyncService] $name: cambió durante el envío, '
+              'se vuelve a subir');
+          return;
+        }
+        await db.customUpdate(
+          "UPDATE $name SET $set WHERE ${pk.map((c) => '$c = ?').join(' AND ')}",
+          variables: [
+            ...args.map((a) => Variable(a)),
+            ...pk.map((c) => Variable(enviada[c])),
+          ],
+          updates: {t},
+        );
+      });
+
+  /// [_pushTabla] y [_pullTabla] sin sesión ni red de verdad, para las pruebas.
+  @visibleForTesting
+  Future<int> pushTablaParaPruebas(String name, String empresaId) =>
+      _pushTabla(name, empresaId);
+
+  @visibleForTesting
+  Future<void> pullTablaParaPruebas(String name) => _pullTabla(name);
+
   /// Sube las filas `pending` **y `error`** de [name] (las `error` se reintentan;
   /// ver el SELECT abajo). Devuelve la cantidad de filas que volvieron a fallar
   /// (quedaron marcadas `sync_status='error'`); nunca lanza por un fallo de fila
@@ -651,6 +721,7 @@ class SyncService {
       final data = Map<String, dynamic>.from(r.data);
       data.remove('sync_status'); // no existe en el servidor
       data.remove('server_updated_at'); // lo pone el trigger
+      _columnasSoloLocales[name]?.forEach(data.remove);
       // Sobrescribimos siempre con el empresaId actual para evitar que datos
       // cacheados de sesiones/empresas anteriores rompan RLS.
       data['empresa_id'] = empresaId;
@@ -677,12 +748,8 @@ class SyncService {
         // (transitorio, se reintenta cada ciclo): 'skipped' no se re-selecciona
         // arriba ni cuenta para el indicador rojo, que queda reservado a fallos
         // que sí vale la pena reintentar.
-        final whereSql = pk.map((c) => '$c = ?').join(' AND ');
-        final whereArgs = pk.map((c) => r.data[c]).toList();
-        await db.customStatement(
-          "UPDATE $name SET sync_status='skipped' WHERE $whereSql",
-          whereArgs,
-        );
+        await _marcarSiNoCambio(
+            t, pk, r.data, "sync_status='skipped'", const []);
         continue;
       }
 
@@ -694,13 +761,12 @@ class SyncService {
             .maybeSingle();
         final serverUpd = (resp?['server_updated_at'] as num?)?.toInt();
 
-        final whereSql = pk.map((c) => '$c = ?').join(' AND ');
-        final whereArgs = pk.map((c) => r.data[c]).toList();
-        await db.customStatement(
-          "UPDATE $name SET sync_status='synced', server_updated_at=?, empresa_id=? "
-          "WHERE $whereSql",
-          [serverUpd, empresaId, ...whereArgs],
-        );
+        await _marcarSiNoCambio(
+            t,
+            pk,
+            r.data,
+            "sync_status='synced', server_updated_at=?, empresa_id=?",
+            [serverUpd, empresaId]);
       } on PostgrestException catch (e) {
         // La tabla aún no existe en el servidor (ver el PULL): las filas se
         // quedan `pending`, sin pintar el indicador de error, y suben en
@@ -725,11 +791,18 @@ class SyncService {
             final serverId = existing['id'] as String;
             final oldId = data['id'] as String;
             
-            // Actualizamos el ID local
-            await db.customStatement(
-              "UPDATE $name SET id = ? WHERE id = ?",
-              [serverId, oldId]
-            );
+            // Actualizamos el ID local. La versión enviada se relee después:
+            // el cambio de id ya le movió `updated_at` (trigger). Null si la
+            // fila se editó mientras viajaba: entonces no se da por subida.
+            final enviada = await db.transaction(() async {
+              final igual =
+                  _mismaVersion(await _filaLocal(name, pk, r.data), r.data);
+              await db.customStatement(
+                "UPDATE $name SET id = ? WHERE id = ?",
+                [serverId, oldId]
+              );
+              return igual ? await _filaLocal(name, pk, {'id': serverId}) : null;
+            });
             
             // Reintentamos upsert con el ID del servidor (ahora hará update)
             data['id'] = serverId;
@@ -740,11 +813,14 @@ class SyncService {
                 .maybeSingle();
                 
             final serverUpd = (resp2?['server_updated_at'] as num?)?.toInt();
-            await db.customStatement(
-              "UPDATE $name SET sync_status='synced', server_updated_at=?, empresa_id=? "
-              "WHERE id = ?",
-              [serverUpd, empresaId, serverId],
-            );
+            if (enviada != null) {
+              await _marcarSiNoCambio(
+                  t,
+                  pk,
+                  enviada,
+                  "sync_status='synced', server_updated_at=?, empresa_id=?",
+                  [serverUpd, empresaId]);
+            }
             continue;
           }
         }
@@ -756,16 +832,11 @@ class SyncService {
         // push: deja de reintentar en bucle) para listarlo en la pantalla de
         // conflictos. Se resuelve al corregir/omitir/reemplazar en esa pantalla.
         if (name == 'asistencias' && _esConflictoJornada(e)) {
-          final whereSqlC = pk.map((c) => '$c = ?').join(' AND ');
-          final whereArgsC = pk.map((c) => r.data[c]).toList();
-          // customUpdate (no customStatement) para que Drift notifique: así el
-          // contador del indicador y la lista de conflictos aparecen en cuanto
-          // el sync detecta el rechazo, sin esperar otra escritura.
-          await db.customUpdate(
-            "UPDATE $name SET sync_status='conflict' WHERE $whereSqlC",
-            variables: whereArgsC.map<Variable>((a) => Variable(a)).toList(),
-            updates: {t},
-          );
+          // Notifica a Drift: así el contador del indicador y la lista de
+          // conflictos aparecen en cuanto el sync detecta el rechazo, sin
+          // esperar otra escritura.
+          await _marcarSiNoCambio(
+              t, pk, r.data, "sync_status='conflict'", const []);
           debugPrint('[SyncService] ⚑ CONFLICTO $name: ${e.message}');
           continue;
         }
@@ -872,57 +943,66 @@ class SyncService {
       final sut = (row['server_updated_at'] as num?)?.toInt() ?? 0;
       if (sut > maxTs) maxTs = sut;
 
-      // LWW: conservar edición local no sincronizada más nueva.
-      final whereSql = pk.map((c) => '$c = ?').join(' AND ');
-      final pkArgs = pk.map((c) => row[c]).toList();
-      final locales = await db
-          .customSelect(
-            "SELECT sync_status, updated_at FROM $name WHERE $whereSql",
-            variables: pkArgs.map<Variable>((a) => Variable(a)).toList(),
-          )
-          .get();
-      if (locales.isNotEmpty) {
-        final lr = locales.first.data;
-        // Bitácora: se protege TODA fila que no esté `synced`. Sus `error` y
-        // `skipped` guardan trabajo de la persona (una entrada que aún no sube,
-        // un alta rechazada con su aviso) que este reemplazo borraría.
-        if (BitacoraSync.tablas.contains(name) &&
-            lr['sync_status'] != 'synced') {
-          continue;
+      // En una transacción: una edición de la app no puede colarse entre la
+      // revisión y el reemplazo.
+      final aplicada = await db.transaction(() async {
+        // LWW: conservar edición local no sincronizada más nueva.
+        final whereSql = pk.map((c) => '$c = ?').join(' AND ');
+        final pkArgs = pk.map((c) => row[c]).toList();
+        final locales = await db
+            .customSelect(
+              "SELECT sync_status, updated_at FROM $name WHERE $whereSql",
+              variables: pkArgs.map<Variable>((a) => Variable(a)).toList(),
+            )
+            .get();
+        if (locales.isNotEmpty) {
+          final lr = locales.first.data;
+          // Bitácora: se protege TODA fila que no esté `synced`. Sus `error` y
+          // `skipped` guardan trabajo de la persona (una entrada que aún no sube,
+          // un alta rechazada con su aviso) que este reemplazo borraría.
+          if (BitacoraSync.tablas.contains(name) &&
+              lr['sync_status'] != 'synced') {
+            return false;
+          }
+          // `error` y `conflict` también son cambios de la persona que no han
+          // llegado a la nube. `skipped` no: ahí ya se decidió que gana la nube.
+          final sinSubir = const {'pending', 'error', 'conflict'}
+              .contains(lr['sync_status']);
+          final localUpd = (lr['updated_at'] as int?) ?? 0;
+          // La web escribe a Supabase sin `updated_at` de cliente (solo el
+          // trigger sella `server_updated_at`). Si viene null, lo tratamos como
+          // "muy nuevo" (centinela = int máximo) para que gane el server salvo
+          // que el local pending tenga un timestamp genuino mayor a ese
+          // centinela, lo cual nunca ocurre: evita que un `updated_at` nulo del
+          // server haga perder silenciosamente cambios subidos desde la web.
+          final serverUserUpd =
+              (row['updated_at'] as num?)?.toInt() ?? 9223372036854775807;
+          if (sinSubir && localUpd > serverUserUpd) {
+            return false; // gana el cambio local; se empujará en el próximo push
+          }
         }
-        final pending = lr['sync_status'] == 'pending';
-        final localUpd = (lr['updated_at'] as int?) ?? 0;
-        // La web escribe a Supabase sin `updated_at` de cliente (solo el
-        // trigger sella `server_updated_at`). Si viene null, lo tratamos como
-        // "muy nuevo" (centinela = int máximo) para que gane el server salvo
-        // que el local pending tenga un timestamp genuino mayor a ese
-        // centinela, lo cual nunca ocurre: evita que un `updated_at` nulo del
-        // server haga perder silenciosamente cambios subidos desde la web.
-        final serverUserUpd =
-            (row['updated_at'] as num?)?.toInt() ?? 9223372036854775807;
-        if (pending && localUpd > serverUserUpd) {
-          continue; // gana el cambio local; se empujará en el próximo push
-        }
-      }
 
-      // Upsert local con sync_status='synced'.
-      final cols = row.keys.where(localCols.contains).toList();
-      final colList = [...cols, 'sync_status'].join(',');
-      final placeholders = List.filled(cols.length + 1, '?').join(',');
-      // `valorLocal` convierte lo que SQLite no sabe guardar (el `text[]` de
-      // la bitácora llega como lista y aquí va como JSON; ligar una lista
-      // reventaría el pull de esa tabla y de todas las que siguen).
-      final vals = <Object?>[
-        ...cols.map((c) => BitacoraSync.valorLocal(name, c, row[c])),
-        'synced',
-      ];
-      // customUpdate (en vez de customStatement) para que Drift notifique
-      // la tabla y los streams .watch() se re-emitan tras el pull.
-      await db.customUpdate(
-        "INSERT OR REPLACE INTO $name ($colList) VALUES ($placeholders)",
-        variables: vals.map((v) => Variable(v)).toList(),
-        updates: {t},
-      );
+        // Upsert local con sync_status='synced'.
+        final cols = row.keys.where(localCols.contains).toList();
+        final colList = [...cols, 'sync_status'].join(',');
+        final placeholders = List.filled(cols.length + 1, '?').join(',');
+        // `valorLocal` convierte lo que SQLite no sabe guardar (el `text[]` de
+        // la bitácora llega como lista y aquí va como JSON; ligar una lista
+        // reventaría el pull de esa tabla y de todas las que siguen).
+        final vals = <Object?>[
+          ...cols.map((c) => BitacoraSync.valorLocal(name, c, row[c])),
+          'synced',
+        ];
+        // customUpdate (en vez de customStatement) para que Drift notifique
+        // la tabla y los streams .watch() se re-emitan tras el pull.
+        await db.customUpdate(
+          "INSERT OR REPLACE INTO $name ($colList) VALUES ($placeholders)",
+          variables: vals.map((v) => Variable(v)).toList(),
+          updates: {t},
+        );
+        return true;
+      });
+      if (!aplicada) continue;
 
       if (pk.length == 1) lastId = row[pk.first]?.toString() ?? lastId;
     }

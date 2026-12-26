@@ -636,29 +636,45 @@ class AppDatabase extends _$AppDatabase {
   /// - lo que la nube no acepta para esta cuenta (`ajena`): puede ser de otra
   ///   cuenta, pero también trabajo propio de alguien que ya no tiene acceso,
   ///   así que nunca se borra sin avisar;
-  /// - en la bitácora, también `skipped`: ahí es evidencia rechazada con su
-  ///   aviso (obra que no sube, foto perdida), no un id viejo.
+  /// - lo que el sync dejó `skipped` porque no podía subir (un id viejo que no
+  ///   es UUID, evidencia de bitácora rechazada): solo existe en este teléfono.
+  ///   Salvo lo ya borrado, y las asistencias que la persona decidió «Dejar
+  ///   solo en este teléfono» en la pantalla de conflictos. Esas también quedan
+  ///   `skipped`, pero con todos sus ids válidos, y así se distinguen.
   ///
   /// Cuenta las fotos de la bitácora sin subir, porque cada una es una fila de
   /// `bitacora_foto`. No cuenta el catálogo base sembrado (`es_personalizado =
-  /// 0`): nace `pending` pero nunca se sube, y el servidor tiene el suyo. Ni
-  /// el `skipped` de las demás tablas: ids viejos que nunca iban a subir.
+  /// 0`): nunca se sube, y el servidor tiene el suyo.
   Future<int> contarSinSubir() async {
     var total = 0;
     for (final t in tablasLocales) {
       final soloDelUsuario =
           t == 'catalogo_conceptos' ? ' AND es_personalizado = 1' : '';
-      final estados = t.startsWith('bitacora_')
-          ? "'pending', 'error', 'conflict', 'ajena', 'skipped'"
-          : "'pending', 'error', 'conflict', 'ajena'";
+      final omitidas = switch (t) {
+        _ when t.startsWith('bitacora_') => "sync_status = 'skipped'",
+        'asistencias' => "sync_status = 'skipped' AND deleted_at IS NULL "
+            'AND ($_asistenciaConIdViejo)',
+        _ => "sync_status = 'skipped' AND deleted_at IS NULL",
+      };
       final row = await customSelect(
         "SELECT COUNT(*) AS n FROM $t "
-        "WHERE sync_status IN ($estados)$soloDelUsuario",
+        "WHERE (sync_status IN ('pending', 'error', 'conflict', 'ajena') "
+        "OR ($omitidas))$soloDelUsuario",
       ).getSingle();
       total += row.read<int>('n');
     }
     return total;
   }
+
+  /// Alguna de las llaves de la asistencia no tiene forma de UUID (el mismo
+  /// criterio con el que el push la omite).
+  static final _asistenciaConIdViejo = [
+    for (final c in ['id', 'colaborador_id', 'obra_id', 'cuadrilla_id'])
+      "($c IS NOT NULL AND $c != '' AND $c NOT GLOB '$_globUuid')",
+  ].join(' OR ');
+
+  static final _globUuid =
+      [8, 4, 4, 4, 12].map((n) => '[0-9a-fA-F]' * n).join('-');
 
   /// Filas que el sync apartó porque la nube no las acepta para esta cuenta
   /// (estado `ajena`). Se vigila para que la pantalla de nube ofrezca rehacer
