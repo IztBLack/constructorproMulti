@@ -1,4 +1,5 @@
 import 'package:constructorpro/core/db/app_database.dart';
+import 'package:constructorpro/data/repositories_obra.dart';
 import 'package:drift/drift.dart' hide isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,17 +78,48 @@ void main() {
   });
 
   group('contarSinSubir', () {
-    test('cuenta pending, error, conflict y ajena; no synced ni skipped',
-        () async {
+    test('cuenta todo lo que no llegó a la nube, también el id viejo que el '
+        'sync omitió', () async {
       await obra('p', estado: 'pending');
       await obra('e', estado: 'error');
       await obra('c', estado: 'conflict');
       // Apartada: puede ser trabajo propio de alguien que perdió el acceso.
       await obra('a', estado: 'ajena');
       await obra('s', estado: 'synced');
-      await obra('k', estado: 'skipped'); // id viejo: nunca iba a subir
+      // Id viejo: no puede subir, así que solo existe en este teléfono.
+      await obra('k', estado: 'skipped');
 
-      expect(await db.contarSinSubir(), 4);
+      expect(await db.contarSinSubir(), 5);
+    });
+
+    test('no cuenta lo omitido que ya se había borrado', () async {
+      await obra('k', estado: 'skipped');
+      await db.customStatement(
+          "UPDATE obras SET deleted_at = 1, sync_status = 'x'");
+      await db.customStatement("UPDATE obras SET sync_status = 'skipped'");
+      expect(await db.contarSinSubir(), 0);
+    });
+
+    test('la asistencia dejada a propósito solo en el teléfono no cuenta; la '
+        'de id viejo sí', () async {
+      Future<void> asistencia(String id, String colaborador) =>
+          db.into(db.asistencias).insert(AsistenciasCompanion.insert(
+              id: id,
+              colaboradorId: colaborador,
+              obraId: '00000000-0000-4000-8000-00000000000a',
+              fecha: 0,
+              fraccion: 1,
+              syncStatus: const Value('conflict')));
+      const omitida = '00000000-0000-4000-8000-00000000000B';
+      await asistencia(omitida, '00000000-0000-4000-8000-00000000000c');
+      expect(await db.contarSinSubir(), 1);
+      await AsistenciaRepository(db).omitirConflicto(omitida);
+      expect(await db.contarSinSubir(), 0);
+
+      await asistencia('00000000-0000-4000-8000-00000000000d', '7');
+      await db.customStatement("UPDATE asistencias SET sync_status = 'skipped' "
+          "WHERE colaborador_id = '7'");
+      expect(await db.contarSinSubir(), 1);
     });
 
     test('en la bitácora cuenta también skipped: es evidencia rechazada',
