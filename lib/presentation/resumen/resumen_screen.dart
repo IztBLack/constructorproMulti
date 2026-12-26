@@ -13,6 +13,7 @@ import '../../domain/logic/flujo_calculator.dart';
 import '../../domain/logic/nomina_calculator.dart';
 import '../../domain/logic/presupuesto_calculator.dart';
 import '../../domain/mappers.dart';
+import '../../domain/nomina_de_obra.dart';
 import '../../pdf/pdf_service.dart';
 import '../asistencia/pase_lista_screen.dart';
 import '../configuraciones/catalogo_screen.dart';
@@ -472,17 +473,19 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
     final colabRepo = ref.read(colaboradorRepositoryProvider);
     final asisRepo = ref.read(asistenciaRepositoryProvider);
     final destRepo = ref.read(destajoRepositoryProvider);
+    final sueldos = await colabRepo.sueldos();
 
     final datos = <({String obra, NominaSummary summary})>[];
     for (final o in obras.where((o) => o.activa)) {
       final workers = await colabRepo.watchActivosPorObra(o.id).first;
       final asis = await asisRepo.watchRango(o.id, inicio, fin).first;
       final dest = await destRepo.watchRango(o.id, inicio, fin).first;
-      final summary = const NominaCalculator().calcular(
-        colaboradores: workers.map(colaboradorToDomain).toList(),
-        asistencias: asis.map(asistenciaToDomain).toList(),
-        destajos: dest.map(destajoToDomain).toList(),
-        puestos: puestos.map(puestoToDomain).toList(),
+      final summary = nominaDeObra(
+        colaboradores: workers,
+        sueldos: sueldos,
+        asistencias: asis,
+        destajos: dest,
+        puestos: puestos,
       );
       if (summary.items.isNotEmpty) datos.add((obra: o.nombre, summary: summary));
     }
