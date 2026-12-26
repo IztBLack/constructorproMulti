@@ -9,6 +9,7 @@ import 'package:constructorpro/core/sync/cloud_providers.dart';
 import 'package:constructorpro/core/sync/rol_provider.dart';
 import 'package:constructorpro/core/theme/app_theme.dart';
 import 'package:constructorpro/data/providers.dart';
+import 'package:constructorpro/data/repositories.dart';
 import 'package:constructorpro/presentation/obras/obra_detail_screen.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -124,6 +125,15 @@ void main() {
     final movs = (await t.runAsync(() => db.select(db.movimientos).get()))!;
     expect(movs.map((m) => m.monto), [1000]);
     expect(movs.single.nominaId, isNot(startsWith('nom_')));
+  });
+
+  prueba('quien se quitó de la obra a media semana sigue en la raya',
+      (t) async {
+    await t.runAsync(() => ColaboradorRepository(db).desvincular(o1, ana));
+    await t.pumpWidget(montar());
+    await t.pumpAndSettle();
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('\$1,000.00'), findsWidgets);
   });
 
   prueba('mientras los sueldos cargan no hay total ni botón', (t) async {

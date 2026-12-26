@@ -373,7 +373,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
       // Nómina de la semana activa
       final fin = Semana.finSemana(_inicioSemana);
       final rango = (obraId: _obraId, start: _inicioSemana, end: fin);
-      final workers = ref.read(colaboradoresPorObraProvider(_obraId)).asData?.value;
+      final workers = ref.read(colaboradoresNominaProvider(rango)).asData?.value;
       final sueldos = ref.read(sueldosPorColaboradorProvider).asData?.value;
       final puestos = ref.read(puestosProvider).asData?.value;
       final asis = ref.read(asistenciasRangoProvider(rango)).asData?.value;
@@ -894,7 +894,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
 
     final fin = Semana.finSemana(_inicioSemana);
     final rango = (obraId: _obraId, start: _inicioSemana, end: fin);
-    final workersAsync = ref.watch(colaboradoresPorObraProvider(_obraId));
+    final workersAsync = ref.watch(colaboradoresNominaProvider(rango));
     final sueldosAsync = ref.watch(sueldosPorColaboradorProvider);
     final puestosAsync = ref.watch(puestosProvider);
     final asisAsync = ref.watch(asistenciasRangoProvider(rango));
@@ -938,7 +938,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
             ];
             if (fuentes.any((f) => f.hasError)) {
               return ErrorStateView(onRetry: () {
-                ref.invalidate(colaboradoresPorObraProvider(_obraId));
+                ref.invalidate(colaboradoresNominaProvider(rango));
                 ref.invalidate(sueldosPorColaboradorProvider);
                 ref.invalidate(puestosProvider);
                 ref.invalidate(asistenciasRangoProvider(rango));
@@ -1015,7 +1015,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
     final fin = Semana.finSemana(inicio);
     final rango = (obraId: _obraId, start: inicio, end: fin);
     final asistencias = await ref.read(asistenciasRangoProvider(rango).future);
-    final asignados = ref.read(colaboradoresPorObraProvider(_obraId)).asData?.value ?? [];
+    final gente = await ref.read(colaboradoresNominaProvider(rango).future);
     final totalPorColab = <String, double>{};
     for (final a in asistencias) {
       totalPorColab[a.colaboradorId] = (totalPorColab[a.colaboradorId] ?? 0) + a.fraccion;
@@ -1029,7 +1029,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
           width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: asignados
+            children: gente
                 .where((c) => c.tipoPago == 'DIA')
                 .map((c) => ListTile(
                       dense: true,

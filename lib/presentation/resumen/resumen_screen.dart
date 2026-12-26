@@ -477,7 +477,7 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
 
     final datos = <({String obra, NominaSummary summary})>[];
     for (final o in obras.where((o) => o.activa)) {
-      final workers = await colabRepo.watchActivosPorObra(o.id).first;
+      final workers = await colabRepo.watchParaNomina(o.id, inicio, fin).first;
       final asis = await asisRepo.watchRango(o.id, inicio, fin).first;
       final dest = await destRepo.watchRango(o.id, inicio, fin).first;
       final summary = nominaDeObra(
@@ -510,7 +510,7 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
 
     final datos = <({String obra, List<({String trabajador, double dias})> filas})>[];
     for (final o in obras.where((o) => o.activa)) {
-      final workers = await colabRepo.watchActivosPorObra(o.id).first;
+      final workers = await colabRepo.watchParaNomina(o.id, inicio, fin).first;
       final asis = await asisRepo.watchRango(o.id, inicio, fin).first;
       final porColab = <String, double>{};
       for (final a in asis) {
