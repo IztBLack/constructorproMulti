@@ -1013,9 +1013,16 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
   Future<void> _resumenAsistenciasSemana() async {
     final inicio = Semana.inicioSemana(_diaAsistencia);
     final fin = Semana.finSemana(inicio);
-    final rango = (obraId: _obraId, start: inicio, end: fin);
-    final asistencias = await ref.read(asistenciasRangoProvider(rango).future);
-    final gente = await ref.read(colaboradoresNominaProvider(rango).future);
+    // De los repositorios y no de los providers: sin nadie que los escuche,
+    // `read(provider.future)` se queda en pausa y el botón no abría nada.
+    final asistencias = await ref
+        .read(asistenciaRepositoryProvider)
+        .watchRango(_obraId, inicio, fin)
+        .first;
+    final gente = await ref
+        .read(colaboradorRepositoryProvider)
+        .watchParaNomina(_obraId, inicio, fin)
+        .first;
     final totalPorColab = <String, double>{};
     for (final a in asistencias) {
       totalPorColab[a.colaboradorId] = (totalPorColab[a.colaboradorId] ?? 0) + a.fraccion;

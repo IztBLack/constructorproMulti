@@ -88,7 +88,10 @@ void main() {
     });
   }
 
-  Widget montar({List<Override> extra = const [], String rol = 'admin'}) =>
+  Widget montar(
+          {List<Override> extra = const [],
+          String rol = 'admin',
+          PestanaObra pestana = PestanaObra.nomina}) =>
       ProviderScope(
         retry: (_, _) => null,
         overrides: [
@@ -102,8 +105,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light,
-          home: const ObraDetailScreen(
-              obra: obra, pestanaInicial: PestanaObra.nomina),
+          home: ObraDetailScreen(obra: obra, pestanaInicial: pestana),
         ),
       );
 
@@ -134,6 +136,21 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Ana'), findsOneWidget);
     expect(find.text('\$1,000.00'), findsWidgets);
+  });
+
+  prueba('el resumen semanal abre sin pasar por Nómina, con quien ya salió',
+      (t) async {
+    await t.runAsync(() => ColaboradorRepository(db).desvincular(o1, ana));
+    await t.pumpWidget(montar(pestana: PestanaObra.asistencia));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Resumen semanal'));
+    // `.first` sobre Drift no termina con el reloj falso: necesita el real.
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('2.00 días'), findsOneWidget);
   });
 
   prueba('mientras los sueldos cargan no hay total ni botón', (t) async {
