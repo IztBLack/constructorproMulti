@@ -6,6 +6,31 @@ import 'package:flutter_test/flutter_test.dart';
 /// CONOCIDO de solo-lectura; cualquier otra cosa concede acceso, para no
 /// bloquear a un admin por un fallo de red o un valor que no supimos leer.
 void main() {
+  /// Espeja la RLS de `cuadrillas` y `cuadrilla_miembro` (0015): solo admin y
+  /// supervisor escriben.
+  group('puedeCambiarCuadrillaSegunRol', () {
+    test('solo admin y supervisor', () {
+      expect(puedeCambiarCuadrillaSegunRol('admin'), isTrue);
+      expect(puedeCambiarCuadrillaSegunRol('supervisor'), isTrue);
+      for (final rol in [
+        'residente',
+        'colaborador',
+        'contador',
+        'compras',
+        'almacen',
+        'cliente',
+        'rol_que_no_existe',
+      ]) {
+        expect(puedeCambiarCuadrillaSegunRol(rol), isFalse, reason: rol);
+      }
+    });
+
+    test('sin cuenta (instalación local) sí se permite', () {
+      expect(puedeCambiarCuadrillaSegunRol(null), isTrue);
+      expect(puedeCambiarCuadrillaSegunRol(''), isTrue);
+    });
+  });
+
   group('puedeEditarOperacionSegunRol', () {
     test('contador y colaborador NO pueden editar operación', () {
       expect(puedeEditarOperacionSegunRol('contador'), isFalse);

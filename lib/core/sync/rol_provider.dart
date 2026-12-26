@@ -124,6 +124,23 @@ final puedeEditarOperacionProvider = Provider<bool>((ref) {
       );
 });
 
+/// ¿Puede cambiar a alguien de cuadrilla? LISTA BLANCA que espeja la RLS de
+/// `cuadrillas` y `cuadrilla_miembro` (0015): solo admin y supervisor escriben;
+/// a los demás el servidor les rechazaría el cambio al subir. Rol nulo o vacío
+/// = instalación local sin cuenta (ver [puedeVerSueldosSegunRol]).
+bool puedeCambiarCuadrillaSegunRol(String? rol) {
+  if (rol == null || rol.isEmpty) return true;
+  return rol == 'admin' || rol == 'supervisor';
+}
+
+/// Mientras el rol carga se niega, como [puedeVerSueldosProvider].
+final puedeCambiarCuadrillaProvider = Provider<bool>((ref) {
+  return ref.watch(rolUsuarioProvider).maybeWhen(
+        data: puedeCambiarCuadrillaSegunRol,
+        orElse: () => false,
+      );
+});
+
 /// ¿Se le muestran los sueldos (nómina y proyección) a este usuario?
 ///
 /// A diferencia de [puedeEditarOperacionProvider], mientras el rol CARGA se
