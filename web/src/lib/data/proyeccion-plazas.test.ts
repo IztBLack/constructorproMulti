@@ -304,6 +304,7 @@ describe('puestos ficticios y vaciar', () => {
     });
     expect(r.total).toBe(4200);
     expect(r.renglones[0].colaborador.nombre).toBe('El Güero');
+    expect(r.renglones[0].puestoNombre).toBe('Puesto libre');
   });
 
   test('las etiquetas no se repiten y un apodo solo no se numera', () => {

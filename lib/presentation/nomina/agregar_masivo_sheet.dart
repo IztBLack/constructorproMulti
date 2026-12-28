@@ -103,7 +103,8 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
 
   static SueldoProyectado _sueldoDelPuesto(db.Puesto p) => SueldoProyectado(
         periodo: PeriodoPago.semanal,
-        monto: p.salarioDiaDefault * 6,
+        // A centavos: 583.33 × 6 da 3499.9800000000005 y así se veía.
+        monto: double.parse((p.salarioDiaDefault * 6).toStringAsFixed(2)),
         diasSemana: 6,
       );
 

@@ -264,7 +264,9 @@ class ProyeccionCalculator {
 
       renglones.add(ProyeccionRenglon(
         colaborador: c,
-        puestoNombre: item?.puestoNombre ?? puesto?.nombre ?? 'Sin Puesto',
+        puestoNombre: puesto == null && esPlaza(c.id)
+            ? 'Puesto libre'
+            : item?.puestoNombre ?? puesto?.nombre ?? 'Sin Puesto',
         cuadrillaId: cuadrillaPorColaborador[c.id],
         salarioDia: salarioDia,
         celdas: celdas,

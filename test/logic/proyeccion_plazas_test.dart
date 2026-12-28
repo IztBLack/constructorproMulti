@@ -359,6 +359,7 @@ void main() {
       );
       expect(r.total, 4200);
       expect(r.renglones.single.colaborador.nombre, 'El Güero');
+      expect(r.renglones.single.puestoNombre, 'Puesto libre');
     });
 
     test('las etiquetas no se repiten y un apodo solo no se numera', () {

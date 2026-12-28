@@ -452,7 +452,7 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
       if (diario == null || diario <= 0) return null;
       return SueldoProyectado(
         periodo: PeriodoPago.semanal,
-        monto: diario * fila.diasSemana,
+        monto: double.parse((diario * fila.diasSemana).toStringAsFixed(2)),
         diasSemana: fila.diasSemana,
       );
     }

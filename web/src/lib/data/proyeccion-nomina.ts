@@ -776,7 +776,10 @@ export function calcularProyeccion(params: {
 
     renglones.push({
       colaborador: c,
-      puestoNombre: item?.puestoNombre ?? puesto?.nombre ?? 'Sin Puesto',
+      puestoNombre:
+        !puesto && esPlaza(c.id)
+          ? 'Puesto libre'
+          : (item?.puestoNombre ?? puesto?.nombre ?? 'Sin Puesto'),
       cuadrillaId: cuadrillaPorColaborador[c.id] ?? null,
       salarioDia,
       celdas,
