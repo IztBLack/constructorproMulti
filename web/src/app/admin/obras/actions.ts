@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
+import { puedeEliminarObra } from '@/lib/auth/roles';
 import { getEmpresaUsuario } from '@/lib/data/empresa';
 import { fechaInputAMs } from '@/lib/data/tz';
 
@@ -55,6 +56,15 @@ export async function crearObra(formData: FormData): Promise<ActionResult> {
 }
 
 export async function eliminarObra(id: string): Promise<ActionResult> {
+  try {
+    const { rol } = await getEmpresaUsuario();
+    if (!puedeEliminarObra(rol)) {
+      return { ok: false, error: 'Tu rol no puede eliminar obras. Pídeselo a la oficina.' };
+    }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Error de autenticación.' };
+  }
+
   const supabase = await createClient();
   const now = Date.now();
   const { error } = await supabase

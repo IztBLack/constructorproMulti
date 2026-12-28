@@ -99,6 +99,11 @@ final rolUsuarioProvider = FutureProvider<String?>((ref) async {
     final rows = await SupabaseConfig.client
         .from('usuarios_empresa')
         .select('rol')
+        // La RLS le enseña a la oficina las filas de TODA su empresa: sin este
+        // filtro podía tocarle el rol de otra persona.
+        .eq('user_id', user.id)
+        // Con dos empresas manda la más antigua, como en la web.
+        .order('created_at', ascending: true)
         .limit(1);
     if (rows.isEmpty) return cache;
     final rol = rows.first['rol'] as String?;
@@ -121,6 +126,26 @@ final puedeEditarOperacionProvider = Provider<bool>((ref) {
   return ref.watch(rolUsuarioProvider).maybeWhen(
         data: puedeEditarOperacionSegunRol,
         orElse: () => true,
+      );
+});
+
+/// ¿Puede ELIMINAR una obra completa? Solo admin y supervisor. El residente
+/// edita sus obras pero no las borra (0042): el servidor le rechaza la obra y,
+/// en cambio, sí le acepta los borrados en cascada, así que en la nube quedaba
+/// la obra viva y vacía, sin movimientos ni asistencias.
+bool puedeEliminarObraSegunRol(String? rol, {required bool conSesion}) {
+  // Sin cuenta es la instalación local de un solo dueño. Con sesión y rol
+  // desconocido se niega: borrar de más cuesta más que esperar a tener señal.
+  if (rol == null || rol.isEmpty) return !conSesion;
+  return rol == 'admin' || rol == 'supervisor';
+}
+
+/// Mientras el rol carga, o si falla, se niega.
+final puedeEliminarObraProvider = Provider<bool>((ref) {
+  final conSesion = ref.watch(currentUserProvider) != null;
+  return ref.watch(rolUsuarioProvider).maybeWhen(
+        data: (rol) => puedeEliminarObraSegunRol(rol, conSesion: conSesion),
+        orElse: () => false,
       );
 });
 

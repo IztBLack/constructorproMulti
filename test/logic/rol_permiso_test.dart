@@ -31,6 +31,31 @@ void main() {
     });
   });
 
+  group('puedeEliminarObraSegunRol', () {
+    test('con sesión, solo admin y supervisor', () {
+      for (final rol in ['admin', 'supervisor']) {
+        expect(puedeEliminarObraSegunRol(rol, conSesion: true), isTrue);
+      }
+      for (final rol in [
+        'residente',
+        'colaborador',
+        'contador',
+        'compras',
+        'almacen',
+        'rol_que_no_existe',
+        '',
+        null,
+      ]) {
+        expect(puedeEliminarObraSegunRol(rol, conSesion: true), isFalse,
+            reason: '$rol');
+      }
+    });
+
+    test('sin cuenta (instalación local) sí se permite', () {
+      expect(puedeEliminarObraSegunRol(null, conSesion: false), isTrue);
+    });
+  });
+
   group('puedeEditarOperacionSegunRol', () {
     test('contador y colaborador NO pueden editar operación', () {
       expect(puedeEditarOperacionSegunRol('contador'), isFalse);

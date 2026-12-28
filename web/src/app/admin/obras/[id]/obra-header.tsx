@@ -12,11 +12,13 @@ export default function ObraHeader({
   obra,
   clientes,
   obras = [],
+  puedeEliminar,
 }: {
   obra: Obra;
   clientes: Cliente[];
   /** Todas las obras, para el cambio rápido entre obras (paridad móvil). */
   obras?: { id: string; nombre: string }[];
+  puedeEliminar: boolean;
 }) {
   const router = useRouter();
   const [editando, setEditando] = useState(false);
@@ -59,7 +61,7 @@ export default function ObraHeader({
           <Button variant="secondary" size="sm" onClick={() => setEditando(true)}>
             Editar
           </Button>
-          <ObraAcciones id={obra.id} activa={obra.activa} />
+          <ObraAcciones id={obra.id} activa={obra.activa} puedeEliminar={puedeEliminar} />
         </div>
       </header>
 
