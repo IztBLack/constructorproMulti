@@ -3,6 +3,7 @@ import 'package:constructorpro/core/modulos/modulos.dart';
 import 'package:constructorpro/core/modulos/modulos_provider.dart';
 import 'package:constructorpro/core/settings/settings_provider.dart';
 import 'package:constructorpro/core/sync/cloud_providers.dart';
+import 'package:constructorpro/core/sync/cuenta_local.dart';
 import 'package:constructorpro/core/sync/rol_provider.dart';
 import 'package:constructorpro/core/theme/app_theme.dart';
 import 'package:constructorpro/data/providers.dart';
@@ -65,6 +66,29 @@ void main() {
         matching: find.byType(PopupMenuButton<String>)));
     await t.pumpAndSettle();
   }
+
+  /// Sesión cerrada conservando los datos: lo que se borre sube al volver.
+  bool puedeSinSesion() {
+    final c = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      currentUserProvider.overrideWithValue(null),
+      rolUsuarioProvider.overrideWithValue(const AsyncData<String?>(null)),
+    ]);
+    addTearDown(c.dispose);
+    return c.read(puedeEliminarObraProvider);
+  }
+
+  test('sin sesión manda el último rol de la cuenta dueña de los datos',
+      () async {
+    addTearDown(() => db.close());
+    expect(puedeSinSesion(), isTrue, reason: 'instalación sin cuenta');
+    await prefs.setString(CuentaLocal.kDueno, 'emp-1');
+    expect(puedeSinSesion(), isFalse, reason: 'con dueño y rol desconocido');
+    await prefs.setString('rol_usuario', 'residente');
+    expect(puedeSinSesion(), isFalse, reason: 'residente');
+    await prefs.setString('rol_usuario', 'admin');
+    expect(puedeSinSesion(), isTrue, reason: 'admin');
+  });
 
   void prueba(String nombre, Future<void> Function(WidgetTester t) cuerpo) {
     testWidgets(nombre, (t) async {

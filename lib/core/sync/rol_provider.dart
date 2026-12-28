@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../settings/settings_provider.dart';
 import 'cloud_providers.dart';
+import 'cuenta_local.dart';
 import 'supabase_config.dart';
 
 /// Clave del rol cacheado en SharedPreferences (para resolver offline).
@@ -133,18 +134,24 @@ final puedeEditarOperacionProvider = Provider<bool>((ref) {
 /// edita sus obras pero no las borra (0042): el servidor le rechaza la obra y,
 /// en cambio, sí le acepta los borrados en cascada, así que en la nube quedaba
 /// la obra viva y vacía, sin movimientos ni asistencias.
-bool puedeEliminarObraSegunRol(String? rol, {required bool conSesion}) {
-  // Sin cuenta es la instalación local de un solo dueño. Con sesión y rol
+bool puedeEliminarObraSegunRol(String? rol, {required bool conCuenta}) {
+  // Sin cuenta es la instalación local de un solo dueño. Con cuenta y rol
   // desconocido se niega: borrar de más cuesta más que esperar a tener señal.
-  if (rol == null || rol.isEmpty) return !conSesion;
+  if (rol == null || rol.isEmpty) return !conCuenta;
   return rol == 'admin' || rol == 'supervisor';
 }
 
 /// Mientras el rol carga, o si falla, se niega.
 final puedeEliminarObraProvider = Provider<bool>((ref) {
   final conSesion = ref.watch(currentUserProvider) != null;
+  final prefs = ref.watch(sharedPreferencesProvider);
   return ref.watch(rolUsuarioProvider).maybeWhen(
-        data: (rol) => puedeEliminarObraSegunRol(rol, conSesion: conSesion),
+        // Al cerrar sesión los datos se quedan y lo borrado sube al volver a
+        // entrar: mientras sean de una cuenta, manda el último rol conocido.
+        data: (rol) => puedeEliminarObraSegunRol(
+          conSesion ? rol : prefs.getString(_kRolUsuario),
+          conCuenta: conSesion || CuentaLocal(prefs).dueno != null,
+        ),
         orElse: () => false,
       );
 });

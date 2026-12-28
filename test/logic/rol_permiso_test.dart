@@ -32,9 +32,9 @@ void main() {
   });
 
   group('puedeEliminarObraSegunRol', () {
-    test('con sesión, solo admin y supervisor', () {
+    test('con cuenta, solo admin y supervisor', () {
       for (final rol in ['admin', 'supervisor']) {
-        expect(puedeEliminarObraSegunRol(rol, conSesion: true), isTrue);
+        expect(puedeEliminarObraSegunRol(rol, conCuenta: true), isTrue);
       }
       for (final rol in [
         'residente',
@@ -46,13 +46,13 @@ void main() {
         '',
         null,
       ]) {
-        expect(puedeEliminarObraSegunRol(rol, conSesion: true), isFalse,
+        expect(puedeEliminarObraSegunRol(rol, conCuenta: true), isFalse,
             reason: '$rol');
       }
     });
 
     test('sin cuenta (instalación local) sí se permite', () {
-      expect(puedeEliminarObraSegunRol(null, conSesion: false), isTrue);
+      expect(puedeEliminarObraSegunRol(null, conCuenta: false), isTrue);
     });
   });
 
