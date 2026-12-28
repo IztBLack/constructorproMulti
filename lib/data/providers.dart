@@ -247,6 +247,13 @@ final colaboradoresPorObraProvider =
     StreamProvider.family<List<Colaborador>, String>((ref, obraId) =>
         ref.watch(colaboradorRepositoryProvider).watchActivosPorObra(obraId));
 
+/// A quién se le paga en la obra en ese rango (ver
+/// [ColaboradorRepository.watchParaNomina]).
+final colaboradoresNominaProvider =
+    StreamProvider.family<List<Colaborador>, RangoObra>((ref, r) => ref
+        .watch(colaboradorRepositoryProvider)
+        .watchParaNomina(r.obraId, r.start, r.end));
+
 final movimientosPorObraProvider =
     StreamProvider.family<List<Movimiento>, String>((ref, obraId) =>
         ref.watch(movimientoRepositoryProvider).watchByObra(obraId));

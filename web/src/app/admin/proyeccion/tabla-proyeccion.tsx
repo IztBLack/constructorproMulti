@@ -17,6 +17,7 @@ import {
   conSueldo,
   plazasComoColaboradores,
   participantesDeObra,
+  sinNadie,
   sinParticipante,
   type AjusteProyeccion,
   type DestinoAjuste,
@@ -87,6 +88,7 @@ export function TablaProyeccion(props: Props) {
   const [gestorAbierto, setGestorAbierto] = useState(false);
   const [confirmarSemana, setConfirmarSemana] = useState<number | null>(null);
   const [confirmarReinicio, setConfirmarReinicio] = useState(false);
+  const [confirmarVaciar, setConfirmarVaciar] = useState(false);
   const [generandoPdf, setGenerandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
   const [ajusteAbierto, setAjusteAbierto] = useState<{
@@ -410,7 +412,7 @@ export function TablaProyeccion(props: Props) {
   /// revertir «cuatro maestros y tres ayudantes».
   function agregarEnMasa(params: {
     personas: string[];
-    plazas: { puestoId: string; cuantas: number; sueldo: SueldoProyectado }[];
+    plazas: { puestoId: string; apodo: string; cuantas: number; sueldo: SueldoProyectado }[];
     obraId: string | null;
   }) {
     setEstado((e) => {
@@ -436,6 +438,7 @@ export function TablaProyeccion(props: Props) {
         siguiente = conPlazas(siguiente, {
           puestoId: r.puestoId,
           puestoNombre: puestos.find((p) => p.id === r.puestoId)?.nombre ?? 'Plaza',
+          apodo: r.apodo,
           cuantas: r.cuantas,
           sueldo: r.sueldo,
           obraId: params.obraId,
@@ -511,6 +514,22 @@ export function TablaProyeccion(props: Props) {
     setSesion(null);
     setConfirmarReinicio(false);
   }
+
+  /// Saca a todos, o solo al equipo si se quieren conservar las plazas.
+  function vaciar(dejarPlazas: boolean) {
+    setEstado((e) => sinNadie(e, dejarPlazas));
+    setConfirmarVaciar(false);
+  }
+
+  /// Empieza sin nadie y SUELTA la guardada, para que «Guardar» no la reemplace.
+  function empezarVacia() {
+    setEstadoCrudo({ ...sinNadie(estadoInicial), redondeo: estado.redondeo });
+    setSesion(null);
+    setConfirmarVaciar(false);
+  }
+
+  const hayPlazas = estado.participantes.some((id) => estado.plazas[id]);
+  const hayEquipo = estado.participantes.some((id) => !estado.plazas[id]);
 
   /// Vuelve a la semana en curso. Hace el mismo daño que un chevrón, así que
   /// pasa por la misma confirmación.
@@ -650,6 +669,9 @@ export function TablaProyeccion(props: Props) {
         <Ayuda clave="proyeccion.participantes" />
         <Button variant="secondary" size="sm" onClick={() => setMasivoAbierto(true)}>
           Agregar varios
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => setConfirmarVaciar(true)}>
+          Vaciar…
         </Button>
 
         <span data-guia="proyeccion-rellenar" className="ml-auto flex flex-wrap gap-2">
@@ -1052,6 +1074,35 @@ export function TablaProyeccion(props: Props) {
             pierden los días que moviste, los salarios, los préstamos entre obras y los
             ajustes.
           </p>
+        </Modal>
+      )}
+
+      {confirmarVaciar && (
+        <Modal
+          open
+          onClose={() => setConfirmarVaciar(false)}
+          title="Vaciar la proyección"
+          size="sm"
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-neutral-700">
+              Nadie se da de baja: solo salen de esta cuenta, con sus días, sueldos y ajustes.
+              No se puede deshacer.
+            </p>
+            {!soloLectura && hayPlazas && hayEquipo && (
+              <Button variant="secondary" className="w-full" onClick={() => vaciar(true)}>
+                Quitar al equipo y dejar las plazas
+              </Button>
+            )}
+            {!soloLectura && (hayPlazas || hayEquipo) && (
+              <Button variant="secondary" className="w-full" onClick={() => vaciar(false)}>
+                Quitar a todos
+              </Button>
+            )}
+            <Button variant="secondary" className="w-full" onClick={empezarVacia}>
+              Nueva proyección vacía
+            </Button>
+          </div>
         </Modal>
       )}
 

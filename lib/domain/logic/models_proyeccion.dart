@@ -251,11 +251,37 @@ bool esPlaza(String id) => id.startsWith(prefijoPlaza);
 /// Siempre es de pago POR DÍA. Un alzado hipotético se modela mejor con un
 /// ajuste de destajo a la cuadrilla, que es lo que ya existe.
 class PlazaProyectada {
+  /// Etiquetas para [cuantas] plazas nuevas: «Maestro 1…n», siguiendo el número
+  /// más alto que ya haya, para no repetir ninguna. Un apodo escrito a mano
+  /// ([esApodo]) para UNA sola plaza se queda tal cual: «El Güero», no «El
+  /// Güero 1». Espeja `etiquetasDePlazas` de la web.
+  static List<String> etiquetas(
+    Iterable<String> existentes,
+    String base,
+    int cuantas, {
+    bool esApodo = false,
+  }) {
+    final buscada = base.toLowerCase();
+    var ultimo = 0;
+    var hayIgual = false;
+    for (final e in existentes) {
+      final otra = e.toLowerCase();
+      if (otra == buscada) hayIgual = true;
+      if (!otra.startsWith('$buscada ')) continue;
+      final n = int.tryParse(otra.substring(buscada.length + 1)) ?? 0;
+      if (n > ultimo) ultimo = n;
+    }
+    if (hayIgual && ultimo == 0) ultimo = 1;
+    if (esApodo && cuantas == 1 && ultimo == 0) return [base];
+    return [for (var i = 1; i <= cuantas; i++) '$base ${ultimo + i}'];
+  }
+
   final String id;
 
   /// Cómo se lee en la tabla: «Maestro 2». Editable.
   final String etiqueta;
 
+  /// Vacío = puesto libre: no está en el catálogo, solo tiene nombre.
   final String puestoId;
 
   /// Obra base. Sin ella, la plaza desaparece en cuanto se filtra por una obra
@@ -527,6 +553,40 @@ class ProyeccionEstado {
         sueldoOverride: {...sueldoOverride}..remove(colaboradorId),
         plazas: {...plazas}..remove(colaboradorId),
       );
+
+  /// Saca a TODOS de una vez, para armar una proyección solo con puestos
+  /// ficticios. Con [dejarPlazas] salen los del equipo y se quedan las plazas.
+  ///
+  /// Se filtra por los que QUEDAN y no por los que salen: el destajo capturado
+  /// se siembra también para gente que no está en la lista. Un ajuste de
+  /// cuadrilla se va si ya no queda nadie de ella, o seguiría sumando al total.
+  ProyeccionEstado sinNadie({bool dejarPlazas = false}) {
+    final quedan = {
+      if (dejarPlazas)
+        for (final id in participantes)
+          if (plazas.containsKey(id)) id,
+    };
+    final cuadrillas = {for (final id in quedan) plazas[id]?.cuadrillaId};
+    Map<String, V> solo<V>(Map<String, V> mapa) => {
+          for (final e in mapa.entries)
+            if (quedan.contains(e.key)) e.key: e.value,
+        };
+    return copyWith(
+      participantes: participantes.where(quedan.contains).toList(),
+      diasProyectados: solo(diasProyectados),
+      destajoEstimado: solo(destajoEstimado),
+      salarioOverride: solo(salarioOverride),
+      sueldoOverride: solo(sueldoOverride),
+      obraPorDia: solo(obraPorDia),
+      obraBase: solo(obraBase),
+      plazas: solo(plazas),
+      ajustes: ajustes
+          .where((a) => a.destino == DestinoAjuste.colaborador
+              ? quedan.contains(a.destinoId)
+              : cuadrillas.contains(a.destinoId))
+          .toList(),
+    );
+  }
 
   /// Prende o apaga un día de una persona.
   ProyeccionEstado alternarDia(String colaboradorId, int dia) {
@@ -982,7 +1042,10 @@ List<String> participantesDeObra(
 ) {
   if (obraFiltro == null) return estado.participantes;
   return estado.participantes.where((id) {
-    if (obraPorColaborador[id] == obraFiltro) return true;
+    // Con la obra que le puso el escenario, igual que la web y el cálculo.
+    if (estado.obraBaseDe(id, obraPorColaborador[id] ?? '') == obraFiltro) {
+      return true;
+    }
     return estado.prestamosDe(id).values.contains(obraFiltro);
   }).toList();
 }

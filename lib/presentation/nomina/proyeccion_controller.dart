@@ -103,6 +103,13 @@ class SesionNotifier extends Notifier<SesionProyeccion> {
     ref.read(proyeccionEstadoProvider.notifier).reiniciar();
   }
 
+  /// Empieza una proyección SIN nadie: para armarla solo con puestos ficticios.
+  /// Suelta la guardada, para que «Guardar» no la reemplace.
+  void nuevaVacia() {
+    state = const SesionProyeccion();
+    ref.read(proyeccionEstadoProvider.notifier).empezarVacia();
+  }
+
   /// Va a otra semana. SUELTA la proyección abierta: el escenario se vuelve a
   /// sembrar, y si la sesión siguiera atada a la fila, «Guardar» reemplazaría lo
   /// guardado por la siembra de la semana nueva.
@@ -368,6 +375,22 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
         lunesMillis: state.lunesMillis, redondeo: state.redondeo);
   }
 
+  /// Escenario sin nadie. Se marca como sembrado, o la pantalla volvería a meter
+  /// a todo el equipo en el siguiente cuadro.
+  void empezarVacia() {
+    _sembrado = true;
+    state = _inicial = ProyeccionEstado(
+        lunesMillis: state.lunesMillis, redondeo: state.redondeo);
+  }
+
+  /// Saca a todos (o solo al equipo, con [dejarPlazas]) de un solo golpe.
+  /// Devuelve si escribió: en solo lectura no hace nada.
+  bool quitarATodos({bool dejarPlazas = false}) {
+    if (!_escribir(state.sinNadie(dejarPlazas: dejarPlazas))) return false;
+    _sembrado = true;
+    return true;
+  }
+
   /// Carga un escenario guardado tal cual, sin sembrar nada encima.
   ///
   /// Marca el escenario como ya sembrado —si no, la pantalla lo pisaría con los
@@ -503,22 +526,31 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
   /// continuando desde las que ya haya de ese puesto: si se quitan la 2 y la 3,
   /// las demás NO se renumeran, porque un renglón que cambia de nombre solo es
   /// un renglón que se deja de reconocer.
+  ///
+  /// [apodo] reemplaza al nombre del puesto; con [puestoId] vacío es lo único
+  /// que identifica a la plaza.
   List<PlazaProyectada> agregarPlazas({
     required String puestoId,
     required String puestoNombre,
     required int cuantas,
     required SueldoProyectado sueldo,
+    String apodo = '',
     String? obraId,
     String? cuadrillaId,
   }) {
     if (cuantas <= 0) return const [];
-    final yaDeEstePuesto =
-        state.plazas.values.where((p) => p.puestoId == puestoId).length;
+    final propio = apodo.trim();
+    final etiquetas = PlazaProyectada.etiquetas(
+      state.plazas.values.map((p) => p.etiqueta),
+      propio.isEmpty ? puestoNombre : propio,
+      cuantas,
+      esApodo: propio.isNotEmpty,
+    );
     final nuevas = [
-      for (var i = 0; i < cuantas; i++)
+      for (final etiqueta in etiquetas)
         PlazaProyectada(
           id: '$prefijoPlaza${_uuid.v4()}',
-          etiqueta: '$puestoNombre ${yaDeEstePuesto + i + 1}',
+          etiqueta: etiqueta,
           puestoId: puestoId,
           obraId: obraId,
           cuadrillaId: cuadrillaId,

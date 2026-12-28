@@ -44,9 +44,15 @@ Future<void> mostrarAgregarMasivo(BuildContext context) => showModalBottomSheet(
 /// Un renglón de la pestaña de plazas: un puesto, cuántas y con qué sueldo.
 class _RenglonPlaza {
   _RenglonPlaza({required this.puestoId, required this.sueldo});
-  String? puestoId;
+
+  /// Puesto del catálogo; vacío = puesto libre, que solo tiene [apodo].
+  String puestoId;
+  String apodo = '';
   int cantidad = 1;
   SueldoProyectado? sueldo;
+
+  bool get faltaNombre => puestoId.isEmpty && apodo.trim().isEmpty;
+  bool get valida => !faltaNombre && (sueldo?.salarioDia ?? 0) > 0;
 }
 
 class _AgregarMasivo extends ConsumerStatefulWidget {
@@ -157,14 +163,14 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     var total = 0.0;
     for (final r in _plazas) {
       final s = r.sueldo;
-      if (s == null || r.puestoId == null) continue;
+      if (s == null || !r.valida) continue;
       total += (s.salarioDia ?? 0) * s.diasSemana * r.cantidad;
     }
     return total;
   }
 
   int get _cuantasPlazas => _plazas
-      .where((r) => r.puestoId != null && (r.sueldo?.salarioDia ?? 0) > 0)
+      .where((r) => r.valida)
       .fold(0, (a, r) => a + r.cantidad);
 
   bool get _hayAlgo => _elegidos.isNotEmpty || _cuantasPlazas > 0;
@@ -206,9 +212,10 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     // 2. Plazas nuevas.
     for (final r in _plazas) {
       final s = r.sueldo;
-      if (r.puestoId == null || s == null || (s.salarioDia ?? 0) <= 0) continue;
+      if (s == null || !r.valida) continue;
       notifier.agregarPlazas(
-        puestoId: r.puestoId!,
+        puestoId: r.puestoId,
+        apodo: r.apodo,
         puestoNombre: _nombrePuesto(r.puestoId),
         cuantas: r.cantidad,
         sueldo: s,
@@ -264,7 +271,8 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
 
     _sueldoPorPuesto.forEach(anotar);
     for (final r in _plazas) {
-      anotar(r.puestoId, r.sueldo);
+      // Un puesto libre no está en el catálogo: no hay dónde guardar su sueldo.
+      if (r.puestoId.isNotEmpty) anotar(r.puestoId, r.sueldo);
     }
     cambios.removeWhere((id, diario) =>
         ambiguos.contains(id) || (actuales[id]! - diario).abs() < 0.01);
@@ -626,8 +634,8 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       children: [
         Text(
-          'Gente que todavía no está dada de alta. Sirve para preguntarse '
-          'cuánto costaría la semana si entrara. No toca el catálogo.',
+          'Personas ficticias: un puesto o apodo, su sueldo y cuántas son. '
+          'Sirve para saber cuánto costaría la semana sin dar de alta a nadie.',
           style: t.bodySmall?.copyWith(color: c.textMuted),
         ),
         const SizedBox(height: 12),
@@ -637,20 +645,14 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
           child: OutlinedButton.icon(
             icon: const Icon(Icons.add, size: 18),
             label: Text(_plazas.isEmpty ? 'Agregar un puesto' : 'Otro puesto'),
-            onPressed: vista.puestos.isEmpty
-                ? null
-                : () => setState(() => _plazas.add(_RenglonPlaza(
-                      puestoId: vista.puestos.first.id,
-                      sueldo: _sueldoDelPuesto(vista.puestos.first),
-                    ))),
+            onPressed: () => setState(() => _plazas.add(vista.puestos.isEmpty
+                ? _RenglonPlaza(puestoId: '', sueldo: null)
+                : _RenglonPlaza(
+                    puestoId: vista.puestos.first.id,
+                    sueldo: _sueldoDelPuesto(vista.puestos.first),
+                  ))),
           ),
         ),
-        if (vista.puestos.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text('No hay puestos en el catálogo todavía.',
-                style: t.bodySmall?.copyWith(color: c.textMuted)),
-          ),
         if (_plazas.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text('DESTINO',
@@ -740,13 +742,18 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
                   isExpanded: true,
                   decoration:
                       const InputDecoration(labelText: 'Puesto', isDense: true),
-                  items: vista.puestos
-                      .map((p) =>
-                          DropdownMenuItem(value: p.id, child: Text(p.nombre)))
-                      .toList(),
+                  items: [
+                    for (final p in vista.puestos)
+                      DropdownMenuItem(value: p.id, child: Text(p.nombre)),
+                    const DropdownMenuItem(
+                        value: '', child: Text('Otro (escribir nombre)')),
+                  ],
                   onChanged: (v) => setState(() {
                     if (v == null || v == r.puestoId) return;
                     r.puestoId = v;
+                    // Un puesto libre conserva el sueldo que ya estaba: no hay
+                    // catálogo de dónde tomar otro.
+                    if (v.isEmpty) return;
                     r.sueldo = _sueldoDelPuesto(
                         vista.puestos.firstWhere((p) => p.id == v));
                   }),
@@ -763,6 +770,20 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
                 onPressed: () => setState(() => _plazas.removeAt(i)),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            initialValue: r.apodo,
+            maxLength: 40,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: r.puestoId.isEmpty
+                  ? 'Puesto o apodo'
+                  : 'Apodo (opcional)',
+              isDense: true,
+              counterText: '',
+            ),
+            onChanged: (v) => setState(() => r.apodo = v),
           ),
           const SizedBox(height: 8),
           SueldoEditor(
@@ -783,9 +804,13 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
                 ),
               ),
               Text(
-                diario <= 0 ? 'Falta el sueldo' : '${Fmt.money(semanal)} / sem',
+                r.faltaNombre
+                    ? 'Falta el nombre'
+                    : diario <= 0
+                        ? 'Falta el sueldo'
+                        : '${Fmt.money(semanal)} / sem',
                 style: t.bodyMedium?.copyWith(
-                    color: diario <= 0 ? c.warning : c.textStrong,
+                    color: r.valida ? c.textStrong : c.warning,
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()]),
               ),

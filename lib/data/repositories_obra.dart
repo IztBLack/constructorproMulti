@@ -257,7 +257,11 @@ class AsistenciaRepository {
     if (existing != null) {
       await (db.update(db.asistencias)..where((t) => t.id.equals(existing.id)))
           .write(AsistenciasCompanion(
-              fraccion: Value(fraccion), cuadrillaId: cuadrillaId));
+              fraccion: Value(fraccion),
+              cuadrillaId: cuadrillaId,
+              // Si la fila estaba borrada se revive; si no, la marca se
+              // guardaría pero nadie la vería.
+              deletedAt: const Value(null)));
     } else {
       // Hora de alta real: sin ella quedaba en 0 (en el servidor también) y el
       // widget no podía decir a qué hora se pasó lista.

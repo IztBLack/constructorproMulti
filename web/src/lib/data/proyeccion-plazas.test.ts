@@ -8,8 +8,11 @@ import {
   cuadrillaEfectiva,
   escenarioVacio,
   esPlaza,
+  etiquetasDePlazas,
+  indiceDiaSemana,
   obraBaseEfectiva,
   plazasComoColaboradores,
+  sinNadie,
   sinParticipante,
   type SueldoProyectado,
 } from './proyeccion-nomina';
@@ -273,5 +276,66 @@ describe('plazas creadas en el móvil', () => {
     expect(obraBaseEfectiva(delMovil, { c1: 'o9' })).toEqual({ c1: 'o9', [id]: 'o1' });
     expect(obraBaseEfectiva({ ...estado, obraBase: { [id]: 'o2' } }, {})[id]).toBe('o2');
     expect(cuadrillaEfectiva(delMovil, { c1: 'q9' })).toEqual({ c1: 'q9', [id]: 'q1' });
+  });
+});
+
+describe('puestos ficticios y vaciar', () => {
+  const libre = {
+    puestoId: '',
+    puestoNombre: '',
+    apodo: 'El Güero',
+    cuantas: 1,
+    sueldo: { periodo: 'SEMANAL', monto: 4200, diasSemana: 6 } as SueldoProyectado,
+    obraId: null,
+    dias: [0, 1, 2, 3, 4, 5],
+  };
+
+  test('un puesto libre, sin catálogo, cobra lo suyo', () => {
+    const { estado } = conPlazas(escenarioVacio(lunes), libre);
+    const r = calcularProyeccion({
+      estado,
+      colaboradores: plazasComoColaboradores(estado),
+      puestos,
+      asistenciasReales: [],
+      destajosReales: [],
+      cuadrillaPorColaborador: {},
+      obraPorColaborador: {},
+      obraFiltro: null,
+    });
+    expect(r.total).toBe(4200);
+    expect(r.renglones[0].colaborador.nombre).toBe('El Güero');
+  });
+
+  test('las etiquetas no se repiten y un apodo solo no se numera', () => {
+    expect(etiquetasDePlazas([], 'Maestro', 2)).toEqual(['Maestro 1', 'Maestro 2']);
+    expect(etiquetasDePlazas(['Maestro 1', 'Maestro 4'], 'Maestro', 1)).toEqual(['Maestro 5']);
+    expect(etiquetasDePlazas([], 'El Güero', 1, true)).toEqual(['El Güero']);
+    expect(etiquetasDePlazas(['El Güero'], 'el güero', 1, true)).toEqual(['el güero 2']);
+    expect(etiquetasDePlazas([], 'Peón', 2, true)).toEqual(['Peón 1', 'Peón 2']);
+  });
+
+  test('quitar a todos deja el escenario vacío; quitar al equipo deja las plazas', () => {
+    const soloPlaza = conPlazas(escenarioVacio(lunes), libre).estado;
+    const mezcla = {
+      ...soloPlaza,
+      participantes: ['c1', ...soloPlaza.participantes],
+      diasProyectados: { ...soloPlaza.diasProyectados, c1: [0, 1] },
+      destajoEstimado: { c1: 10, ajeno: 20 },
+      obraBase: { c1: 'o2' },
+      ajustes: [
+        { id: 'a1', tipo: 'ANTICIPO', destino: 'COLABORADOR', destinoId: 'c1', monto: 5, nota: '', reparto: 'PARTES_IGUALES' },
+        { id: 'a2', tipo: 'DESTAJO', destino: 'CUADRILLA', destinoId: 'q1', monto: 7, nota: '', reparto: 'PARTES_IGUALES' },
+      ],
+    } as typeof soloPlaza;
+    expect(sinNadie(mezcla)).toEqual(escenarioVacio(lunes));
+    expect(sinNadie(mezcla, true)).toEqual(soloPlaza);
+  });
+
+  test('una semana que cruza de mes reconoce sus siete días', () => {
+    const l = medianocheMx(2026, 11, 28);
+    for (let i = 0; i < 7; i++) {
+      expect(indiceDiaSemana(l, medianocheMx(2026, 11, 28 + i))).toBe(i);
+    }
+    expect(indiceDiaSemana(l, medianocheMx(2027, 0, 4))).toBeNull();
   });
 });

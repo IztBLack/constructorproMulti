@@ -173,6 +173,46 @@ class ColaboradorRepository {
         .watch();
   }
 
+  /// A quién se le paga en una obra entre [inicio] y [fin]: los asignados hoy
+  /// MÁS quien tenga asistencia o destajo ahí en esas fechas, aunque ya lo hayan
+  /// quitado de la obra o dado de baja. Con solo [watchActivosPorObra], quien
+  /// salía a media semana desaparecía de la raya con sus días trabajados.
+  ///
+  /// Solo para nómina y reportes; el pase de lista sigue con los asignados.
+  Stream<List<Colaborador>> watchParaNomina(String obraId, int inicio, int fin) {
+    final c = db.colaboradores;
+    final asignado = existsQuery(db.select(db.obraColaborador)
+      ..where((t) =>
+          t.colaboradorId.equalsExp(c.id) &
+          t.obraId.equals(obraId) &
+          t.fechaSalida.isNull() &
+          t.deletedAt.isNull()));
+    final conAsistencia = existsQuery(db.select(db.asistencias)
+      ..where((t) =>
+          t.colaboradorId.equalsExp(c.id) &
+          t.obraId.equals(obraId) &
+          t.fecha.isBetweenValues(inicio, fin) &
+          t.fraccion.isBiggerThanValue(0) &
+          t.deletedAt.isNull()));
+    final conDestajo = existsQuery(db.select(db.destajos)
+      ..where((t) =>
+          t.colaboradorId.equalsExp(c.id) &
+          t.obraId.equals(obraId) &
+          t.fecha.isBetweenValues(inicio, fin) &
+          t.deletedAt.isNull()));
+    return (db.select(c)
+          ..where((t) =>
+              t.deletedAt.isNull() &
+              ((t.activo.equals(true) & asignado) |
+                  conAsistencia |
+                  conDestajo))
+          ..orderBy([
+            (t) => OrderingTerm(expression: t.orden),
+            (t) => OrderingTerm(expression: t.nombre),
+          ]))
+        .watch();
+  }
+
   Future<void> upsert(ColaboradoresCompanion colaborador) =>
       db.into(db.colaboradores).insertOnConflictUpdate(colaborador);
 

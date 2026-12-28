@@ -11,7 +11,9 @@ import { APAGADO, FOCO } from './estilos';
 
 export interface RenglonPlaza {
   clave: string;
+  /// Puesto del catálogo; vacío = puesto libre, que solo tiene `apodo`.
   puestoId: string;
+  apodo: string;
   cuantas: number;
   sueldo: SueldoProyectado;
 }
@@ -32,6 +34,9 @@ interface Props {
   }) => void;
   onCerrar: () => void;
 }
+
+const esValida = (r: RenglonPlaza) =>
+  r.cuantas > 0 && (r.puestoId !== '' || r.apodo.trim() !== '');
 
 const SUELDO_NUEVO: SueldoProyectado = {
   periodo: 'SEMANAL',
@@ -93,7 +98,7 @@ export function ModalAgregarMasivo(props: Props) {
         c.salario_personalizado ?? puestoPorId[c.puesto_id ?? '']?.salario_dia_default ?? 0;
       total += diario * Math.min(Math.max(c.dias_semana ?? 6, 1), 7);
     }
-    for (const r of renglones) {
+    for (const r of renglones.filter(esValida)) {
       const diario =
         salarioDiarioDesdePeriodo(r.sueldo.monto, r.sueldo.periodo, r.sueldo.diasSemana) ?? 0;
       total += diario * r.sueldo.diasSemana * Math.max(0, r.cuantas);
@@ -102,7 +107,7 @@ export function ModalAgregarMasivo(props: Props) {
   }, [elegidos, renglones, colaboradores, puestoPorId]);
 
   const cuantos =
-    elegidos.size + renglones.reduce((a, r) => a + Math.max(0, r.cuantas), 0);
+    elegidos.size + renglones.filter(esValida).reduce((a, r) => a + r.cuantas, 0);
 
   function alternarPersona(id: string) {
     setElegidos((s) => {
@@ -152,7 +157,7 @@ export function ModalAgregarMasivo(props: Props) {
             onClick={() =>
               props.onAplicar({
                 personas: [...elegidos],
-                plazas: renglones.filter((r) => r.cuantas > 0),
+                plazas: renglones.filter(esValida),
                 obraId,
               })
             }
@@ -247,9 +252,8 @@ export function ModalAgregarMasivo(props: Props) {
         ) : (
           <div className="space-y-3">
             <p className="text-sm text-neutral-500">
-              Una plaza es un puesto <strong>sin cubrir</strong>: sirve para preguntar
-              cuánto costaría contratarlo. No se da de alta a nadie ni se toca el
-              catálogo.
+              Personas <strong>ficticias</strong>: un puesto o apodo, su sueldo y cuántas
+              son. Sirve para saber cuánto costaría la semana sin dar de alta a nadie.
             </p>
 
             {renglones.map((r, i) => (
@@ -297,7 +301,27 @@ export function ModalAgregarMasivo(props: Props) {
                           {p.nombre}
                         </option>
                       ))}
+                      <option value="">Otro (escribir nombre)</option>
                     </select>
+                  </label>
+                  <label className="text-sm">
+                    <span className="block text-xs text-neutral-500">
+                      {r.puestoId ? 'Apodo (opcional)' : 'Puesto o apodo'}
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={r.apodo}
+                      onChange={(e) =>
+                        setRenglones((rs) =>
+                          rs.map((x, j) => (j === i ? { ...x, apodo: e.target.value } : x)),
+                        )
+                      }
+                      className={`mt-1 min-h-11 w-44 rounded-lg border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+                    />
+                    {!r.puestoId && !r.apodo.trim() && (
+                      <span className="block text-xs text-amber-700">Falta el nombre</span>
+                    )}
                   </label>
                   <button
                     type="button"
@@ -319,13 +343,13 @@ export function ModalAgregarMasivo(props: Props) {
 
             <button
               type="button"
-              disabled={puestos.length === 0}
               onClick={() =>
                 setRenglones((rs) => [
                   ...rs,
                   {
                     clave: crypto.randomUUID(),
                     puestoId: puestos[0]?.id ?? '',
+                    apodo: '',
                     cuantas: 1,
                     sueldo: SUELDO_NUEVO,
                   },

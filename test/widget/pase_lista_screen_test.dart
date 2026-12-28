@@ -93,13 +93,13 @@ void main() {
   );
 
   /// [conSesion] = hay cuenta y empresa, así que lo guardado SÍ subirá.
-  Widget montar({bool conSesion = false}) => ProviderScope(
+  Widget montar({bool conSesion = false, String rol = 'admin'}) => ProviderScope(
         overrides: [
           databaseProvider.overrideWithValue(db),
           sharedPreferencesProvider.overrideWithValue(prefs),
           currentUserProvider.overrideWithValue(conSesion ? usuario : null),
           empresaIdProvider.overrideWithValue('emp-1'),
-          rolUsuarioProvider.overrideWith((ref) async => 'admin'),
+          rolUsuarioProvider.overrideWith((ref) async => rol),
           modulosProvider.overrideWith(_ModulosFijos.new),
         ],
         child: MaterialApp(
@@ -154,6 +154,104 @@ void main() {
     // Cada quien como estaba: Ana con su ½ y Beto en "Falta".
     expect(await fracciones(t), {ana: 0.5, beto: 0.0});
   });
+
+  group('"Cambiar de cuadrilla" solo a quien el servidor deja escribir', () {
+    for (final (rol, ve) in const [
+      ('admin', true),
+      ('supervisor', true),
+      ('residente', false),
+      ('colaborador', false),
+      ('contador', false),
+    ]) {
+      prueba('$rol ${ve ? 'la ve' : 'no la ve'}', (t) async {
+        await t.pumpWidget(montar(conSesion: true, rol: rol));
+        await t.pumpAndSettle();
+
+        await t.tap(find.byTooltip('Acciones').first);
+        await t.pumpAndSettle();
+
+        expect(find.text('Mover a otra obra'), findsOneWidget);
+        expect(
+          find.text('Cambiar de cuadrilla'),
+          ve ? findsOneWidget : findsNothing,
+        );
+        await t.tapAt(Offset.zero);
+        await t.pumpAndSettle();
+      });
+    }
+  });
+
+  prueba('si el permiso se pierde con el menú abierto, la acción no hace nada',
+      (t) async {
+    var rol = 'admin';
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        currentUserProvider.overrideWithValue(usuario),
+        empresaIdProvider.overrideWithValue('emp-1'),
+        rolUsuarioProvider.overrideWith((ref) async => rol),
+        modulosProvider.overrideWith(_ModulosFijos.new),
+      ],
+      child: MaterialApp(theme: AppTheme.light, home: const PaseListaScreen()),
+    ));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Acciones').first);
+    await t.pumpAndSettle();
+
+    rol = 'colaborador';
+    ProviderScope.containerOf(t.element(find.byType(PaseListaScreen)))
+        .invalidate(rolUsuarioProvider);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Cambiar de cuadrilla'));
+    await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)));
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('Cambiar a Ana a:'), findsNothing);
+    expect(find.text('No hay otra cuadrilla en esta obra.'), findsNothing);
+  });
+
+  for (final (rol, pregunta) in const [('admin', true), ('residente', false)]) {
+    prueba('al mover de obra, $rol ${pregunta ? 'puede' : 'no puede'} elegir '
+        'cuadrilla en destino', (t) async {
+      await t.runAsync(() async {
+        await db.into(db.obras).insert(ObrasCompanion.insert(
+            id: 'obra-2', nombre: 'Casa Sur', fechaInicio: 0));
+        final cuadrillas = CuadrillaRepository(db);
+        await cuadrillas.upsert(
+            CuadrillasCompanion.insert(id: 'q2', nombre: 'Fierreros'));
+        await cuadrillas.asignarAObra(cuadrillaId: 'q2', obraId: 'obra-2');
+      });
+      await t.pumpWidget(montar(conSesion: true, rol: rol));
+      await t.pumpAndSettle();
+
+      await t.tap(find.byTooltip('Acciones').first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Mover a otra obra'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Casa Sur').last);
+      await t.pumpAndSettle();
+      // La consulta de cuadrillas del destino necesita tiempo real.
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await t.pumpAndSettle();
+
+      expect(find.textContaining('a una cuadrilla de esta obra'),
+          pregunta ? findsOneWidget : findsNothing);
+      if (pregunta) {
+        await t.tap(find.text('No, solo mover'));
+        await t.pumpAndSettle();
+      }
+      // Con o sin pregunta, el movimiento sí ocurre.
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await t.pumpAndSettle();
+      final filas = await t.runAsync(() => db.select(db.asistencias).get());
+      expect({for (final a in filas!) if (a.colaboradorId == ana) a.obraId: a.fraccion},
+          {'obra-1': 0.0, 'obra-2': 0.5});
+    });
+  }
 
   group('la fila dice si ya se guardó (U3)', () {
     /// Como si el sync ya hubiera subido la asistencia de [colaboradorId].

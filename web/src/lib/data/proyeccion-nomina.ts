@@ -41,8 +41,10 @@ export function indiceDiaSemana(lunesMs: number, fechaMs: number): number | null
   const lunes = partesTz(lunesMs);
   const f = partesTz(fechaMs);
   const diff = Math.round(
-    (Date.UTC(f.year, f.month - 1, f.day) -
-      Date.UTC(lunes.year, lunes.month - 1, lunes.day)) /
+    // `partesTz` ya da el mes 0-based: restarle 1 corría las fechas un mes y
+    // fallaba en las semanas que cruzan de uno a otro.
+    (Date.UTC(f.year, f.month, f.day) -
+      Date.UTC(lunes.year, lunes.month, lunes.day)) /
       86_400_000,
   );
   return diff >= 0 && diff < 7 ? diff : null;
@@ -307,6 +309,59 @@ export function sinParticipante(
   };
 }
 
+/// Saca a TODOS de una vez, para armar una proyección solo con puestos
+/// ficticios. Con `dejarPlazas` salen los del equipo y se quedan las plazas.
+///
+/// Se filtra por los que QUEDAN y no por los que salen: el destajo capturado se
+/// siembra también para gente que no está en la lista. Un ajuste de cuadrilla se
+/// va si ya no queda nadie de ella. Espeja `ProyeccionEstado.sinNadie` del móvil.
+export function sinNadie(estado: ProyeccionEstado, dejarPlazas = false): ProyeccionEstado {
+  const quedan = new Set(
+    dejarPlazas ? estado.participantes.filter((id) => estado.plazas[id]) : [],
+  );
+  const cuadrillas = new Set([...quedan].map((id) => estado.plazas[id].cuadrillaId));
+  const solo = <T,>(obj: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(obj).filter(([id]) => quedan.has(id)));
+  return {
+    ...estado,
+    participantes: estado.participantes.filter((id) => quedan.has(id)),
+    diasProyectados: solo(estado.diasProyectados),
+    destajoEstimado: solo(estado.destajoEstimado),
+    salarioOverride: solo(estado.salarioOverride),
+    sueldoOverride: solo(estado.sueldoOverride),
+    obraPorDia: solo(estado.obraPorDia),
+    obraBase: solo(estado.obraBase),
+    plazas: solo(estado.plazas),
+    ajustes: estado.ajustes.filter((a) =>
+      a.destino === 'COLABORADOR' ? quedan.has(a.destinoId) : cuadrillas.has(a.destinoId),
+    ),
+  };
+}
+
+/// Etiquetas para `cuantas` plazas nuevas: «Maestro 1…n», siguiendo el número más
+/// alto que ya haya. Un apodo escrito a mano para UNA sola plaza se queda tal
+/// cual: «El Güero». Espeja `PlazaProyectada.etiquetas` del móvil.
+export function etiquetasDePlazas(
+  existentes: string[],
+  base: string,
+  cuantas: number,
+  esApodo = false,
+): string[] {
+  const buscada = base.toLowerCase();
+  let ultimo = 0;
+  let hayIgual = false;
+  for (const e of existentes) {
+    const otra = e.toLowerCase();
+    if (otra === buscada) hayIgual = true;
+    if (!otra.startsWith(`${buscada} `)) continue;
+    const resto = otra.slice(buscada.length + 1);
+    if (/^\d+$/.test(resto)) ultimo = Math.max(ultimo, Number(resto));
+  }
+  if (hayIgual && ultimo === 0) ultimo = 1;
+  if (esApodo && cuantas === 1 && ultimo === 0) return [base];
+  return Array.from({ length: Math.max(0, cuantas) }, (_, i) => `${base} ${ultimo + i + 1}`);
+}
+
 /// Guarda el sueldo capturado y, con él, el diario que consume el cálculo.
 ///
 /// Se escriben SIEMPRE los dos. Separarlos es la manera segura de que un día
@@ -352,6 +407,8 @@ export function conPlazas(
   params: {
     puestoId: string;
     puestoNombre: string;
+    /// Reemplaza al nombre del puesto; con `puestoId` vacío es lo único que hay.
+    apodo?: string;
     cuantas: number;
     sueldo: SueldoProyectado;
     obraId: string | null;
@@ -360,16 +417,22 @@ export function conPlazas(
   },
 ): { estado: ProyeccionEstado; nuevas: PlazaProyectada[] } {
   const { puestoId, puestoNombre, cuantas, sueldo, obraId, dias } = params;
-  const usadas = Object.values(estado.plazas).filter((p) => p.puestoId === puestoId).length;
+  const apodo = params.apodo?.trim() ?? '';
+  const etiquetas = etiquetasDePlazas(
+    Object.values(estado.plazas).map((p) => p.etiqueta),
+    apodo || puestoNombre,
+    cuantas,
+    apodo !== '',
+  );
 
   let siguiente = { ...estado };
   const nuevas: PlazaProyectada[] = [];
 
-  for (let i = 0; i < Math.max(0, cuantas); i++) {
+  for (const etiqueta of etiquetas) {
     const id = `${PREFIJO_PLAZA}${crypto.randomUUID()}`;
     const plaza: PlazaProyectada = {
       id,
-      etiqueta: `${puestoNombre} ${usadas + i + 1}`,
+      etiqueta,
       puestoId,
       obraId,
       cuadrillaId: params.cuadrillaId ?? null,

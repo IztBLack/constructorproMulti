@@ -562,6 +562,14 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
   /// id de la plaza por el del colaborador nuevo en todo el escenario, en vez de
   /// quitar la plaza y agregar a alguien desde cero.
   Future<void> _darDeAlta(PlazaProyectada plaza) async {
+    final puestos = ref.read(proyeccionVistaProvider).puestos;
+    var puestoId = plaza.puestoId;
+    // Un colaborador de verdad necesita un puesto del catálogo.
+    if (!puestos.any((p) => p.id == puestoId)) {
+      final elegido = await _pedirPuesto(puestos);
+      if (elegido == null || !mounted) return;
+      puestoId = elegido;
+    }
     final nombre = await _pedirNombreReal(plaza.etiqueta);
     if (nombre == null || !mounted) return;
 
@@ -569,7 +577,7 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
     final sesion = ref.read(sesionProyeccionProvider.notifier);
     final nuevoId = await repo.crearDesdePlaza(
       nombre: nombre,
-      puestoId: plaza.puestoId,
+      puestoId: puestoId,
       salarioDia: plaza.salarioDia,
       periodo: plaza.sueldo.periodo,
       montoPeriodo: plaza.sueldo.monto,
@@ -586,6 +594,27 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
           context, '$nombre quedó dado de alta y sigue en la proyección.');
     }
     await guardado;
+  }
+
+  Future<String?> _pedirPuesto(List<db.Puesto> puestos) async {
+    if (puestos.isEmpty) {
+      showAppSnack(context,
+          'Primero crea un puesto en Ajustes, en Puestos y salarios.');
+      return null;
+    }
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('¿Qué puesto va a tener?'),
+        children: [
+          for (final p in puestos)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, p.id),
+              child: Text(p.nombre),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<String?> _pedirNombreReal(String sugerido) async {

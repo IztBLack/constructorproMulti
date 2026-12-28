@@ -339,4 +339,81 @@ void main() {
       expect(json['v'], ProyeccionEstado.versionEsquema);
     });
   });
+
+  group('puestos ficticios y vaciar', () {
+    test('un puesto libre, sin catálogo, cobra lo suyo', () {
+      final libre = PlazaProyectada(
+        id: '${prefijoPlaza}x',
+        etiqueta: 'El Güero',
+        puestoId: '',
+        sueldo: const SueldoProyectado(
+            periodo: PeriodoPago.semanal, monto: 4200, diasSemana: 6),
+      );
+      final estado =
+          ProyeccionEstado(lunesMillis: lunes).conPlazas([libre]);
+      final r = calc.calcular(
+        estado: estado,
+        colaboradores: [libre.comoColaborador],
+        puestos: puestos,
+        asistenciasReales: const [],
+      );
+      expect(r.total, 4200);
+      expect(r.renglones.single.colaborador.nombre, 'El Güero');
+    });
+
+    test('las etiquetas no se repiten y un apodo solo no se numera', () {
+      List<String> e(List<String> ya, String b, int n, {bool apodo = false}) =>
+          PlazaProyectada.etiquetas(ya, b, n, esApodo: apodo);
+      expect(e([], 'Maestro', 2), ['Maestro 1', 'Maestro 2']);
+      expect(e(['Maestro 1', 'Maestro 4'], 'Maestro', 1), ['Maestro 5']);
+      expect(e([], 'El Güero', 1, apodo: true), ['El Güero']);
+      expect(e(['El Güero'], 'el güero', 1, apodo: true), ['el güero 2']);
+      expect(e([], 'Peón', 2, apodo: true), ['Peón 1', 'Peón 2']);
+    });
+
+    ProyeccionEstado mezcla() => ProyeccionEstado(
+          lunesMillis: lunes,
+          participantes: const ['c1'],
+          diasProyectados: const {
+            'c1': {0, 1},
+          },
+          destajoEstimado: const {'c1': 10, 'ajeno': 20},
+          obraBase: const {'c1': 'o2'},
+          ajustes: const [
+            AjusteProyeccion(
+                id: 'a1',
+                tipo: TipoAjuste.anticipo,
+                destino: DestinoAjuste.colaborador,
+                destinoId: 'c1',
+                monto: 5),
+            AjusteProyeccion(
+                id: 'a2',
+                tipo: TipoAjuste.destajo,
+                destino: DestinoAjuste.cuadrilla,
+                destinoId: 'q1',
+                monto: 7),
+          ],
+        ).conPlazas([plaza('1')]);
+
+    test('quitar a todos no deja nada que sume', () {
+      final vacio = mezcla().sinNadie();
+      expect(
+          vacio.mismoEscenarioQue(ProyeccionEstado(lunesMillis: lunes)), isTrue);
+    });
+
+    test('quitar al equipo conserva las plazas con sus días y sueldo', () {
+      final e = mezcla().sinNadie(dejarPlazas: true);
+      expect(
+          e.mismoEscenarioQue(
+              ProyeccionEstado(lunesMillis: lunes).conPlazas([plaza('1')])),
+          isTrue);
+    });
+
+    test('el filtro por obra respeta la que puso el escenario', () {
+      final e = mezcla();
+      expect(participantesDeObra(e, const {'c1': 'o1'}, 'o2'), ['c1']);
+      expect(participantesDeObra(e, const {'c1': 'o1', '${prefijoPlaza}1': 'o1'},
+          'o1'), ['${prefijoPlaza}1']);
+    });
+  });
 }

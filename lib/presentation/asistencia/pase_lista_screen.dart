@@ -602,7 +602,7 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
     if (!mounted) return;
 
     Cuadrilla? cuadrillaElegida;
-    if (cuadrillas.isNotEmpty) {
+    if (cuadrillas.isNotEmpty && ref.read(puedeCambiarCuadrillaProvider)) {
       cuadrillaElegida = await showModalBottomSheet<Cuadrilla>(
         useSafeArea: true,
         context: context,
@@ -649,6 +649,7 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
       final sinJefe = await ref
           .read(movimientoColaboradorServiceProvider)
           .moverAObra(
+            obraOrigenId: widget.obraId,
             obraDestinoId: destino,
             colaboradorId: widget.colaboradorId,
             fechaHoy: widget.diaMillis,
@@ -676,6 +677,7 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
   /// Cambia a la persona de cuadrilla DENTRO de esta obra (no cambia de obra).
   /// La lógica vive en [CambioCuadrillaService]; aquí solo se pregunta.
   Future<void> _cambiarDeCuadrilla() async {
+    if (!ref.read(puedeCambiarCuadrillaProvider)) return;
     final actual = ref.read(cuadrillaPorColaboradorProvider).asData?.value;
     final origen = actual?[widget.colaboradorId];
     final todas = await ref
@@ -892,6 +894,9 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
     final usaCuadrillas = ref
         .watch(modulosProvider)
         .usa(ClaveModulo.cuadrillas);
+    // Con el módulo apagado no se pinta (F0); sin permiso de escritura tampoco.
+    final puedeCambiarCuadrilla =
+        ref.watch(puedeCambiarCuadrillaProvider) && usaCuadrillas;
     return Padding(
       padding: AppSpacing.rowLg,
       child: Column(
@@ -919,8 +924,7 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
                       title: Text('Mover a otra obra'),
                     ),
                   ),
-                  // Con el módulo de cuadrillas apagado no se pinta (F0).
-                  if (usaCuadrillas)
+                  if (puedeCambiarCuadrilla)
                     const PopupMenuItem(
                       value: 'cuadrilla',
                       child: ListTile(

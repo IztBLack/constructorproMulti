@@ -107,6 +107,7 @@ void main() {
     notifier().limpiarAjustesHuerfanos(const ['x']);
     notifier().setSimularCompleta(true);
     notifier().quitar('c1');
+    expect(notifier().quitarATodos(), isFalse);
     notifier().sustituirPlazaPorColaborador('${prefijoPlaza}1', 'c9');
     notifier().restaurar(ProyeccionEstado(lunesMillis: 0));
 
@@ -117,6 +118,47 @@ void main() {
     expect(estado().plazas, isEmpty);
     expect(estado().ajustes, isEmpty);
     expect(estado().simularCompleta, isFalse);
+  });
+
+  test('una proyección vacía no se vuelve a llenar ni reemplaza la guardada',
+      () async {
+    await abrirEnSoloLectura();
+    final guardada = container.read(sesionProyeccionProvider).id!;
+    final sesion = container.read(sesionProyeccionProvider.notifier);
+
+    sesion.nuevaVacia();
+    expect(container.read(sesionProyeccionProvider).tieneArchivo, isFalse);
+    expect(notifier().necesitaSiembra, isFalse);
+    expect(notifier().tocado, isFalse);
+
+    notifier().agregarPlazas(
+      puestoId: '',
+      puestoNombre: '',
+      apodo: 'El Güero',
+      cuantas: 1,
+      sueldo: const SueldoProyectado(
+          periodo: PeriodoPago.semanal, monto: 4200, diasSemana: 6),
+    );
+    await sesion.guardar(nombre: 'Ficticia');
+
+    final repo = container.read(proyeccionRepositoryProvider);
+    final nueva = await repo
+        .buscar(container.read(sesionProyeccionProvider).id!);
+    expect(nueva!.id, isNot(guardada));
+    expect(escenarioDe(nueva)!.plazas.values.single.etiqueta, 'El Güero');
+    expect(escenarioDe((await repo.buscar(guardada))!)!.participantes, ['c1']);
+  });
+
+  test('quitar a todos se puede deshacer', () async {
+    notifier().cargar(ProyeccionEstado(
+        lunesMillis: DateTime(2026, 8, 24).millisecondsSinceEpoch,
+        participantes: const ['c1', 'c2']));
+    final antes = estado();
+    expect(notifier().quitarATodos(), isTrue);
+    expect(estado().participantes, isEmpty);
+    expect(notifier().necesitaSiembra, isFalse);
+    notifier().restaurar(antes);
+    expect(estado().participantes, ['c1', 'c2']);
   });
 
   test('el redondeo SÍ se puede cambiar mirando: no cambia la proyección',

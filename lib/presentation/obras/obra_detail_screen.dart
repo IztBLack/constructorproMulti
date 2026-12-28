@@ -22,16 +22,18 @@ import '../../core/sync/rol_provider.dart';
 import '../common/empty_state_view.dart';
 import '../../core/sync/supabase_config.dart';
 import '../../core/theme/app_colors.dart';
+import '../../data/nomina_en_caja.dart';
 import '../../data/providers.dart';
 import '../nomina/proyeccion_screen.dart';
 import '../../domain/logic/estado_cuenta_calculator.dart';
 import '../../domain/logic/flujo_calculator.dart';
-import '../../domain/logic/nomina_calculator.dart';
 import '../../domain/mappers.dart';
+import '../../domain/nomina_de_obra.dart';
 import '../../pdf/pdf_service.dart';
 import '../common/app_card.dart';
 import '../common/app_snackbar.dart';
 import '../common/hoja_formulario.dart';
+import '../common/insignia_sync.dart';
 import '../common/confirm_dialog.dart';
 import '../common/error_state_view.dart';
 import '../common/money_text.dart';
@@ -371,15 +373,26 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
       // Nómina de la semana activa
       final fin = Semana.finSemana(_inicioSemana);
       final rango = (obraId: _obraId, start: _inicioSemana, end: fin);
-      final workers = ref.read(colaboradoresPorObraProvider(_obraId)).asData?.value ?? [];
-      final puestos = ref.read(puestosProvider).asData?.value ?? [];
-      final asis = ref.read(asistenciasRangoProvider(rango)).asData?.value ?? [];
-      final dest = ref.read(destajosRangoProvider(rango)).asData?.value ?? [];
-      final summary = const NominaCalculator().calcular(
-        colaboradores: workers.map(colaboradorToDomain).toList(),
-        asistencias: asis.map(asistenciaToDomain).toList(),
-        destajos: dest.map(destajoToDomain).toList(),
-        puestos: puestos.map(puestoToDomain).toList(),
+      final workers = ref.read(colaboradoresNominaProvider(rango)).asData?.value;
+      final sueldos = ref.read(sueldosPorColaboradorProvider).asData?.value;
+      final puestos = ref.read(puestosProvider).asData?.value;
+      final asis = ref.read(asistenciasRangoProvider(rango)).asData?.value;
+      final dest = ref.read(destajosRangoProvider(rango)).asData?.value;
+      // Con un dato sin cargar el PDF saldría con montos equivocados.
+      if (workers == null ||
+          sueldos == null ||
+          puestos == null ||
+          asis == null ||
+          dest == null) {
+        _snack('La nómina no ha terminado de cargar. Intenta de nuevo.');
+        return;
+      }
+      final summary = nominaDeObra(
+        colaboradores: workers,
+        sueldos: sueldos,
+        asistencias: asis,
+        destajos: dest,
+        puestos: puestos,
       );
       final domingo = DateTime.fromMillisecondsSinceEpoch(_inicioSemana)
           .add(const Duration(days: 6));
@@ -881,7 +894,8 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
 
     final fin = Semana.finSemana(_inicioSemana);
     final rango = (obraId: _obraId, start: _inicioSemana, end: fin);
-    final workersAsync = ref.watch(colaboradoresPorObraProvider(_obraId));
+    final workersAsync = ref.watch(colaboradoresNominaProvider(rango));
+    final sueldosAsync = ref.watch(sueldosPorColaboradorProvider);
     final puestosAsync = ref.watch(puestosProvider);
     final asisAsync = ref.watch(asistenciasRangoProvider(rango));
     final destAsync = ref.watch(destajosRangoProvider(rango));
@@ -913,19 +927,36 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
         const Divider(height: 1),
         Expanded(
           child: Builder(builder: (context) {
-            if (workersAsync.isLoading || puestosAsync.isLoading) {
+            // Todas las fuentes o ninguna: con una a medias (los sueldos, p.
+            // ej.) se vería, y se podría registrar en caja, un total equivocado.
+            final fuentes = [
+              workersAsync,
+              sueldosAsync,
+              puestosAsync,
+              asisAsync,
+              destAsync,
+            ];
+            if (fuentes.any((f) => f.hasError)) {
+              return ErrorStateView(onRetry: () {
+                ref.invalidate(colaboradoresNominaProvider(rango));
+                ref.invalidate(sueldosPorColaboradorProvider);
+                ref.invalidate(puestosProvider);
+                ref.invalidate(asistenciasRangoProvider(rango));
+                ref.invalidate(destajosRangoProvider(rango));
+              });
+            }
+            if (fuentes.any((f) => !f.hasValue)) {
               return const Center(child: CircularProgressIndicator());
             }
-            final workers = workersAsync.asData?.value ?? [];
-            final puestos = puestosAsync.asData?.value ?? [];
-            final asistencias = asisAsync.asData?.value ?? [];
-            final destajos = destAsync.asData?.value ?? [];
+            final asistencias = asisAsync.requireValue;
+            final destajos = destAsync.requireValue;
 
-            final summary = const NominaCalculator().calcular(
-              colaboradores: workers.map(colaboradorToDomain).toList(),
-              asistencias: asistencias.map(asistenciaToDomain).toList(),
-              destajos: destajos.map(destajoToDomain).toList(),
-              puestos: puestos.map(puestoToDomain).toList(),
+            final summary = nominaDeObra(
+              colaboradores: workersAsync.requireValue,
+              sueldos: sueldosAsync.requireValue,
+              asistencias: asistencias,
+              destajos: destajos,
+              puestos: puestosAsync.requireValue,
             );
 
             if (summary.items.isEmpty) {
@@ -966,7 +997,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.account_balance_wallet_outlined),
                         label: const Text('Registrar nómina en caja'),
-                        onPressed: () => _registrarNominaEnCaja(summary.totalNomina, _inicioSemana, domingo),
+                        onPressed: () => _registrarNominaEnCaja(summary.totalNomina, _inicioSemana),
                       ),
                     ),
                   ),
@@ -982,9 +1013,16 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
   Future<void> _resumenAsistenciasSemana() async {
     final inicio = Semana.inicioSemana(_diaAsistencia);
     final fin = Semana.finSemana(inicio);
-    final rango = (obraId: _obraId, start: inicio, end: fin);
-    final asistencias = await ref.read(asistenciasRangoProvider(rango).future);
-    final asignados = ref.read(colaboradoresPorObraProvider(_obraId)).asData?.value ?? [];
+    // De los repositorios y no de los providers: sin nadie que los escuche,
+    // `read(provider.future)` se queda en pausa y el botón no abría nada.
+    final asistencias = await ref
+        .read(asistenciaRepositoryProvider)
+        .watchRango(_obraId, inicio, fin)
+        .first;
+    final gente = await ref
+        .read(colaboradorRepositoryProvider)
+        .watchParaNomina(_obraId, inicio, fin)
+        .first;
     final totalPorColab = <String, double>{};
     for (final a in asistencias) {
       totalPorColab[a.colaboradorId] = (totalPorColab[a.colaboradorId] ?? 0) + a.fraccion;
@@ -998,7 +1036,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
           width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: asignados
+            children: gente
                 .where((c) => c.tipoPago == 'DIA')
                 .map((c) => ListTile(
                       dense: true,
@@ -1049,23 +1087,21 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
     );
   }
 
-  Future<void> _registrarNominaEnCaja(double total, int lunes, DateTime domingo) async {
+  Future<void> _registrarNominaEnCaja(double total, int lunes) async {
+    const yaEsta = 'La nómina de esta semana ya está registrada en la caja.';
+    final caja = NominaEnCaja(ref.read(databaseProvider));
+    if (await caja.yaRegistrada(_obraId, lunes)) {
+      if (mounted) _snack(yaEsta);
+      return;
+    }
+    if (!mounted) return;
     final ok = await _confirm(
         '¿Registrar la nómina de ${Fmt.money(total)} como salida en la caja de la obra?',
         'Registrar');
     if (!ok) return;
-    await ref.read(movimientoRepositoryProvider).add(
-          obraId: _obraId,
-          fecha: DateTime.now().millisecondsSinceEpoch,
-          tipo: 'SALIDA',
-          categoria: 'NOMINA',
-          concepto:
-              'Nómina ${Fmt.date(lunes)} – ${Fmt.date(domingo.millisecondsSinceEpoch)}',
-          monto: total,
-          metodoPago: 'Efectivo',
-          nominaId: 'nom_${lunes}_$_obraId',
-        );
-    if (mounted) _snack('Nómina registrada en caja.');
+    final registrada =
+        await caja.registrar(obraId: _obraId, lunes: lunes, total: total);
+    if (mounted) _snack(registrada ? 'Nómina registrada en caja.' : yaEsta);
   }
 
   void _destajosDialog(String colaboradorId, String nombre, List<Destajo> destajos) {
@@ -1277,9 +1313,23 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
                                   size: 16, color: c.textMuted),
                           ],
                         ),
-                        subtitle: Text(
-                          '${Fmt.date(m.fecha)} · ${m.metodoPago}'
-                          '${m.nombre.trim().isEmpty ? '' : ' · ${m.nombre}'}',
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${Fmt.date(m.fecha)} · ${m.metodoPago}'
+                              '${m.nombre.trim().isEmpty ? '' : ' · ${m.nombre}'}',
+                            ),
+                            if (m.syncStatus == 'skipped')
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: InsigniaSync.noSeSubio(),
+                              ),
+                            // Aquí suma dos veces: hay que decir qué hacer.
+                            if (NominaEnCaja.esRepetida(m, movs))
+                              const Text('Esta semana ya tiene otra nómina en '
+                                  'la caja. Revisa cuál sobra y bórrala.'),
+                          ],
                         ),
                         // El signo va en el texto además del color: quien no
                         // distingue verde de rojo necesita el «+»/«−» para leer

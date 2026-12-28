@@ -248,7 +248,10 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
     final lunes = ref.watch(semanaProyeccionProvider);
     // Se observa el escenario (no solo se lee) para que el punto de «hay
     // cambios» aparezca en cuanto se mueve algo.
-    ref.watch(proyeccionEstadoProvider);
+    final escenario = ref.watch(proyeccionEstadoProvider);
+    final hayGente = escenario.participantes.isNotEmpty;
+    final hayPlazas = escenario.participantes.any(esPlaza);
+    final hayEquipo = escenario.participantes.any((id) => !esPlaza(id));
     final tocado = ref.read(proyeccionEstadoProvider.notifier).tocado;
 
     final sesion = ref.watch(sesionProyeccionProvider);
@@ -318,6 +321,9 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
                   .irASemana(lunesDeLaSemana(DateTime.now()));
             }
             if (v == 'reiniciar') _confirmarReinicio();
+            if (v == 'vacia') _nuevaVacia();
+            if (v == 'quitarTodos') _quitarATodos();
+            if (v == 'quitarEquipo') _quitarATodos(dejarPlazas: true);
             if (v == 'guardadas' && context.mounted) {
               await mostrarProyeccionesGuardadas(context);
             }
@@ -348,6 +354,15 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
             const PopupMenuDivider(),
             const PopupMenuItem(
                 value: 'hoy', child: Text('Ir a la semana actual')),
+            const PopupMenuItem(
+                value: 'vacia', child: Text('Nueva proyección vacía')),
+            if (!sesion.soloLectura && hayGente)
+              const PopupMenuItem(
+                  value: 'quitarTodos', child: Text('Quitar a todos')),
+            if (!sesion.soloLectura && hayGente && hayPlazas && hayEquipo)
+              const PopupMenuItem(
+                  value: 'quitarEquipo',
+                  child: Text('Quitar al equipo y dejar las plazas')),
             const PopupMenuItem(
                 value: 'reiniciar', child: Text('Reiniciar la proyección')),
           ],
@@ -393,6 +408,44 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       ),
     );
     return ok == true && mounted;
+  }
+
+  /// Empieza sin nadie, para armar una proyección solo con puestos ficticios.
+  Future<void> _nuevaVacia() async {
+    if (ref.read(proyeccionEstadoProvider.notifier).tocado) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('¿Empezar una proyección vacía?'),
+          content: const Text(
+              'Tienes cambios sin guardar en pantalla y se van a perder.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Empezar vacía')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    ref.read(sesionProyeccionProvider.notifier).nuevaVacia();
+  }
+
+  /// No pregunta porque se puede deshacer: el aviso devuelve el escenario entero.
+  void _quitarATodos({bool dejarPlazas = false}) {
+    final notifier = ref.read(proyeccionEstadoProvider.notifier);
+    final antes = ref.read(proyeccionEstadoProvider);
+    if (!notifier.quitarATodos(dejarPlazas: dejarPlazas)) return;
+    showAppSnack(
+      context,
+      dejarPlazas
+          ? 'Se quitó al equipo. Quedan solo las plazas.'
+          : 'Se quitó a todos de la proyección.',
+      onUndo: () => notifier.restaurar(antes),
+    );
   }
 
   Future<void> _confirmarReinicio() async {
@@ -446,9 +499,8 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       return EmptyStateView(
         icon: Icons.table_chart_outlined,
         title: 'No hay nadie en la proyección.',
-        hint: vista.candidatos.isEmpty
-            ? 'Primero asigna colaboradores a una obra activa.'
-            : 'Agrega colaboradores para empezar a proyectar la semana.',
+        hint: 'Con «Agregar» metes a gente del equipo o plazas ficticias: '
+            'puesto o apodo, sueldo y cuántas personas.',
       );
     }
 
@@ -493,6 +545,11 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
     );
   }
 
+  /// Su obra, con la que le haya puesto el escenario encima.
+  String _obraDe(ProyeccionVista vista, String id) => ref
+      .read(proyeccionEstadoProvider)
+      .obraBaseDe(id, vista.obraPorColaborador[id] ?? '');
+
   /// Arma los renglones ya agrupados. Cada grupo mete una fila de encabezado con
   /// su subtotal, que es la cifra que de verdad se compara entre cuadrillas.
   List<RenglonTabla> _renglones(
@@ -516,7 +573,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       final orden = <String>[];
       for (final r in resultado.renglones) {
         final clave = agrupar == AgruparPor.obra
-            ? (vista.obraPorColaborador[r.colaborador.id] ?? '')
+            ? _obraDe(vista, r.colaborador.id)
             : (r.cuadrillaId ?? '');
         if (!porGrupo.containsKey(clave)) {
           porGrupo[clave] = [];
@@ -1154,22 +1211,23 @@ class _SubtotalGrupo extends ConsumerWidget {
 /// El nombre es lo único que SIEMPRE se ve —no se va con el scroll horizontal—,
 /// así que de él cuelga todo lo de la persona: sus días, su $/día, sus ajustes y
 /// su salida de la proyección.
-class _CeldaNombre extends StatelessWidget {
+class _CeldaNombre extends ConsumerWidget {
   const _CeldaNombre({required this.renglon, required this.vista});
   final ProyeccionRenglon renglon;
   final ProyeccionVista vista;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colores;
     final t = Theme.of(context).textTheme;
-    final obra = vista.nombreObra[
-            vista.obraPorColaborador[renglon.colaborador.id] ?? ''] ??
-        '';
+    final id = renglon.colaborador.id;
+    final obraBase = ref.watch(proyeccionEstadoProvider.select(
+        (e) => e.obraBaseDe(id, vista.obraPorColaborador[id] ?? '')));
+    final obra = vista.nombreObra[obraBase] ?? '';
     // Quien llegó prestado a la obra que se está viendo: se dice de dónde es,
     // para que no parezca de la casa con menos días.
-    final visitante = vista.obraFiltro != null &&
-        vista.obraPorColaborador[renglon.colaborador.id] != vista.obraFiltro;
+    final visitante =
+        vista.obraFiltro != null && obraBase != vista.obraFiltro;
 
     return Container(
       decoration: BoxDecoration(
