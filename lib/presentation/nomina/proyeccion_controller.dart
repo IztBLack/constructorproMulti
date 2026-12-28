@@ -306,6 +306,10 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
   /// estado porque no es parte del escenario: es un detalle del ciclo de vida.
   bool _sembrado = false;
 
+  /// Cambia cada vez que la pantalla pasa a OTRO escenario (abrir una guardada,
+  /// cambiar de semana, empezar de nuevo). Ver [puntoDeRegreso].
+  int _escenario = 0;
+
   /// El escenario tal como quedó al sembrarlo. Se guarda para poder decir si el
   /// usuario invirtió trabajo aquí (ver [tocado]).
   late ProyeccionEstado _inicial;
@@ -317,6 +321,7 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
     // note.
     final lunes = ref.watch(semanaProyeccionProvider);
     _sembrado = false;
+    _escenario++;
     // El redondeo arranca con la preferencia del usuario: quien trabaja siempre
     // al peso no debería prenderlo en cada proyección nueva.
     return _inicial = ProyeccionEstado(
@@ -371,6 +376,7 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
   /// Vuelve a sembrar desde cero, tirando lo que el usuario haya movido.
   void reiniciar() {
     _sembrado = false;
+    _escenario++;
     state = _inicial = ProyeccionEstado(
         lunesMillis: state.lunesMillis, redondeo: state.redondeo);
   }
@@ -379,6 +385,7 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
   /// a todo el equipo en el siguiente cuadro.
   void empezarVacia() {
     _sembrado = true;
+    _escenario++;
     state = _inicial = ProyeccionEstado(
         lunesMillis: state.lunesMillis, redondeo: state.redondeo);
   }
@@ -399,6 +406,7 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
   /// hay trabajo sin guardar todavía.
   void cargar(ProyeccionEstado escenario) {
     _sembrado = true;
+    _escenario++;
     state = _inicial = escenario;
   }
 
@@ -621,6 +629,19 @@ class ProyeccionNotifier extends Notifier<ProyeccionEstado> {
   /// alguien por error para volver a meterlo peor de como estaba es exactamente
   /// el tipo de pérdida silenciosa que hace desconfiar de la pantalla.
   void restaurar(ProyeccionEstado anterior) => _escribir(anterior);
+
+  /// El «Deshacer» de lo que se está por hacer: se pide ANTES del cambio y
+  /// devuelve el escenario a como está ahora.
+  ///
+  /// No hace nada si mientras tanto se abrió otra proyección: el aviso sigue en
+  /// pantalla, y metería este escenario en la otra, que «Guardar» pisaría.
+  void Function() puntoDeRegreso() {
+    final antes = state;
+    final cual = _escenario;
+    return () {
+      if (cual == _escenario) restaurar(antes);
+    };
+  }
 
   // ── Montos ───────────────────────────────────────────────────────────────
 

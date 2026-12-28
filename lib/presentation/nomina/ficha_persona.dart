@@ -678,7 +678,8 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
     // Se guarda el escenario COMPLETO antes de quitar: deshacer tiene que
     // devolver también sus días, su salario y sus ajustes.
     final notifier = ref.read(proyeccionEstadoProvider.notifier);
-    final antes = ref.read(proyeccionEstadoProvider);
+    final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
     // El contexto del Navigator sobrevive al cierre de la hoja; el de este
     // widget no. Sin esto, el aviso con «Deshacer» —la red de seguridad de una
     // acción destructiva— reventaría justo al usarla.
@@ -689,7 +690,7 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
       anfitrion,
       '${renglon.colaborador.nombre} salió de la proyección. Sigue dado de '
       'alta en la app.',
-      onUndo: () => notifier.restaurar(antes),
+      onUndo: deshacer,
     );
   }
 }

@@ -153,12 +153,18 @@ void main() {
     notifier().cargar(ProyeccionEstado(
         lunesMillis: DateTime(2026, 8, 24).millisecondsSinceEpoch,
         participantes: const ['c1', 'c2']));
-    final antes = estado();
+    final deshacer = notifier().puntoDeRegreso();
     expect(notifier().quitarATodos(), isTrue);
     expect(estado().participantes, isEmpty);
     expect(notifier().necesitaSiembra, isFalse);
-    notifier().restaurar(antes);
+    deshacer();
     expect(estado().participantes, ['c1', 'c2']);
+
+    // El aviso sigue en pantalla después de pasar a otra proyección: ahí ya no
+    // puede meter este escenario.
+    container.read(sesionProyeccionProvider.notifier).nuevaVacia();
+    deshacer();
+    expect(estado().participantes, isEmpty);
   });
 
   test('el redondeo SÍ se puede cambiar mirando: no cambia la proyección',

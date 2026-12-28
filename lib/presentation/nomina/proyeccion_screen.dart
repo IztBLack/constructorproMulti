@@ -437,14 +437,15 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
   /// No pregunta porque se puede deshacer: el aviso devuelve el escenario entero.
   void _quitarATodos({bool dejarPlazas = false}) {
     final notifier = ref.read(proyeccionEstadoProvider.notifier);
-    final antes = ref.read(proyeccionEstadoProvider);
+    final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
     if (!notifier.quitarATodos(dejarPlazas: dejarPlazas)) return;
     showAppSnack(
       context,
       dejarPlazas
           ? 'Se quitó al equipo. Quedan solo las plazas.'
           : 'Se quitó a todos de la proyección.',
-      onUndo: () => notifier.restaurar(antes),
+      onUndo: deshacer,
     );
   }
 
@@ -1648,14 +1649,15 @@ class _MenuRenglon extends ConsumerWidget {
           case 'quitar':
             // Se guarda el escenario COMPLETO antes de quitar: deshacer tiene
             // que devolver también sus días, su salario y sus ajustes.
-            final antes = ref.read(proyeccionEstadoProvider);
+            final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
             notifier.quitar(renglon.colaborador.id);
             if (context.mounted) {
               showAppSnack(
                 context,
                 '${renglon.colaborador.nombre} salió de la proyección. '
                 'Sigue dado de alta en la app.',
-                onUndo: () => notifier.restaurar(antes),
+                onUndo: deshacer,
               );
             }
         }
@@ -1765,13 +1767,14 @@ class _LineaCuadrillaMonto extends ConsumerWidget {
               tooltip: 'Quitar el ajuste',
               onPressed: () {
                 final notifier = ref.read(proyeccionEstadoProvider.notifier);
-                final antes = ref.read(proyeccionEstadoProvider);
+                final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
                 notifier.borrarAjuste(linea.ajuste.id);
                 showAppSnack(
                   context,
                   '${linea.ajuste.tipo.label} de '
                   '${Fmt.money(linea.ajuste.monto)} quitado.',
-                  onUndo: () => notifier.restaurar(antes),
+                  onUndo: deshacer,
                 );
               },
             ),

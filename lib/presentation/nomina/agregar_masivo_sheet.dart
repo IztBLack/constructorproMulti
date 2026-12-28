@@ -184,7 +184,8 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     final notifier = ref.read(proyeccionEstadoProvider.notifier);
     // El escenario COMPLETO antes de tocar nada: es lo que hace que un solo
     // «Deshacer» devuelva las ocho altas, los sueldos y las plazas de una vez.
-    final antes = ref.read(proyeccionEstadoProvider);
+    final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
     final vista = ref.read(proyeccionVistaProvider);
     final lunes = ref.read(semanaProyeccionProvider);
     final hoy = indiceDiaSemana(lunes, Semana.inicioDia(DateTime.now()));
@@ -234,7 +235,7 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
       cuantos == 1
           ? 'Se agregó 1 a la proyección.'
           : 'Se agregaron $cuantos a la proyección.',
-      onUndo: () => notifier.restaurar(antes),
+      onUndo: deshacer,
     );
 
     // 3. Y solo entonces, la pregunta por el catálogo. Va DESPUÉS de agregar
