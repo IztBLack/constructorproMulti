@@ -744,6 +744,13 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
                   isExpanded: true,
                   decoration:
                       const InputDecoration(labelText: 'Puesto', isDense: true),
+                  // Ya elegido se lee completo: el campo es angosto en teléfono.
+                  selectedItemBuilder: (_) => [
+                    for (final p in vista.puestos)
+                      Text(p.nombre,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    const Text('Otro'),
+                  ],
                   items: [
                     for (final p in vista.puestos)
                       DropdownMenuItem(value: p.id, child: Text(p.nombre)),

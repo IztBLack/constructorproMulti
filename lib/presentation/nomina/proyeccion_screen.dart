@@ -69,16 +69,17 @@ class _Anchos {
   /// nombres de 700 px se ve absurda y aleja el subtotal del renglón. Lo que
   /// quede después se reparte entre los días, que ganan blanco alrededor de la
   /// palomita sin cambiar de significado.
-  factory _Anchos.para(double disponible) {
+  factory _Anchos.para(double disponible, [double escala = 1]) {
     // 1 px del divisor vertical entre la mitad fija y la desplazable.
-    final sobra = disponible - _Col.nombre - _Col.desplazable - 1;
+    final sobra =
+        disponible - (_Col.nombre + _Col.desplazable) * escala - 1;
     if (sobra <= 0) {
-      return const _Anchos(
-        nombre: _Col.nombre,
-        dia: _Col.dia,
-        dias: _Col.dias,
-        subtotal: _Col.subtotal,
-        menu: _Col.menu,
+      return _Anchos(
+        nombre: _Col.nombre * escala,
+        dia: _Col.dia * escala,
+        dias: _Col.dias * escala,
+        subtotal: _Col.subtotal * escala,
+        menu: _Col.menu * escala,
       );
     }
 
@@ -92,11 +93,11 @@ class _Anchos {
     final extraAncha = (resto / 2).clamp(0.0, 60.0);
 
     return _Anchos(
-      nombre: _Col.nombre + extraNombre,
-      dia: _Col.dia + extraDia,
-      dias: _Col.dias + extraDia,
-      subtotal: _Col.subtotal + extraAncha,
-      menu: _Col.menu,
+      nombre: _Col.nombre * escala + extraNombre,
+      dia: _Col.dia * escala + extraDia,
+      dias: _Col.dias * escala + extraDia,
+      subtotal: _Col.subtotal * escala + extraAncha,
+      menu: _Col.menu * escala,
     );
   }
 }
@@ -127,6 +128,13 @@ class _Columna extends StatelessWidget {
 
 const _altoRenglon = 52.0;
 const _altoGrupo = 38.0;
+const _escalaMaxima = 1.4;
+
+/// Cuánto crece la letra del teléfono. Las medidas de la tabla se multiplican
+/// por esto, o los nombres y las fechas se cortarían dentro de su celda.
+double _escalaDe(BuildContext context) =>
+    (MediaQuery.textScalerOf(context).scale(10) / 10)
+        .clamp(1.0, _escalaMaxima);
 
 const _nombresDia = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const _mesesCortos = [
@@ -213,7 +221,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
     final vista = ref.watch(proyeccionVistaProvider);
     final colores = context.colores;
 
-    return Scaffold(
+    final pantalla = Scaffold(
       backgroundColor: colores.page,
       appBar: _appBar(context),
       body: Column(
@@ -240,6 +248,11 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       ),
       bottomNavigationBar: _BarraAcciones(vista: vista),
     );
+    // Tope de letra SOLO aquí: es una tabla densa, y al 200 % los avisos se
+    // comían el alto y no quedaban renglones. La ficha de cada persona, que se
+    // abre al tocar su nombre, sí crece completa.
+    return MediaQuery.withClampedTextScaling(
+        maxScaleFactor: _escalaMaxima, child: pantalla);
   }
 
   // ── Barra superior ────────────────────────────────────────────────────────
@@ -256,7 +269,59 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     final sesion = ref.watch(sesionProyeccionProvider);
 
+    // En un teléfono la semana baja a su propia línea: junto al título lo dejaba
+    // en «Proyec…», y con una guardada abierta no se sabía cuál era.
+    final angosta = MediaQuery.sizeOf(context).width < 600;
+    final semana = <Widget>[
+      IconButton(
+        icon: const Icon(Icons.chevron_left),
+        tooltip: 'Semana anterior',
+        onPressed: () => _moverSemana(-1),
+      ),
+      Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_rangoSemana(lunes),
+                style: Theme.of(context).textTheme.labelLarge),
+            // Avisa que ESTA semana tiene trabajo invertido, antes de que el
+            // usuario toque un chevrón que lo borraría.
+            if (tocado)
+              Padding(
+                padding: const EdgeInsets.only(left: 5),
+                child: Tooltip(
+                  message: 'Tienes cambios en esta semana',
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                        color: context.colores.chartPayroll,
+                        shape: BoxShape.circle),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      IconButton(
+        icon: const Icon(Icons.chevron_right),
+        tooltip: 'Semana siguiente',
+        onPressed: () => _moverSemana(1),
+      ),
+    ];
+
     return AppBar(
+      bottom: angosta
+          ? PreferredSize(
+              preferredSize: const Size.fromHeight(48),
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: semana),
+              ),
+            )
+          : null,
       // El título dice QUÉ proyección se está viendo. Con memoria, «Proyección
       // de nómina» a secas ya no identifica nada: puede haber diez guardadas.
       title: Column(
@@ -276,41 +341,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
         ],
       ),
       actions: [
-        IconButton(
-          icon: const Icon(Icons.chevron_left),
-          tooltip: 'Semana anterior',
-          onPressed: () => _moverSemana(-1),
-        ),
-        Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_rangoSemana(lunes),
-                  style: Theme.of(context).textTheme.labelLarge),
-              // Avisa que ESTA semana tiene trabajo invertido, antes de que el
-              // usuario toque un chevrón que lo borraría.
-              if (tocado)
-                Padding(
-                  padding: const EdgeInsets.only(left: 5),
-                  child: Tooltip(
-                    message: 'Tienes cambios en esta semana',
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                          color: context.colores.chartPayroll,
-                          shape: BoxShape.circle),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        IconButton(
-          icon: const Icon(Icons.chevron_right),
-          tooltip: 'Semana siguiente',
-          onPressed: () => _moverSemana(1),
-        ),
+        if (!angosta) ...semana,
         PopupMenuButton<String>(
           onSelected: (v) async {
             // «Ir a la semana actual» tira el escenario igual que un chevrón:
@@ -516,15 +547,16 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
         final disponible = restricciones.maxWidth < _anchoMaxContenido
             ? restricciones.maxWidth
             : _anchoMaxContenido;
-        final anchos = _Anchos.para(disponible);
+        final escala = _escalaDe(context);
+        final anchos = _Anchos.para(disponible, escala);
         // Si aun creciendo sobra lugar —una tableta ancha—, la tabla se CENTRA
         // en vez de quedarse pegada a la izquierda. Estirar siete columnas de
         // palomita hasta llenar 1600 px daría celdas enormes y vacías; unos
         // márgenes parejos se leen como una decisión y no como un hueco.
         final tabla = TablaCongelada(
           anchoColumnaFija: anchos.nombre,
-          altoEncabezado: 46,
-          altoPie: 54,
+          altoEncabezado: 46 * escala,
+          altoPie: 54 * escala,
           colorBorde: colores.border,
           colorEncabezado: colores.surfaceMuted,
           encabezadoFijo: const _EncabezadoNombre(),
@@ -557,11 +589,12 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       BuildContext context, ProyeccionVista vista, _Anchos anchos) {
     final agrupar = ref.watch(agruparProyeccionProvider);
     final resultado = vista.resultado;
+    final escala = _escalaDe(context);
     final salida = <RenglonTabla>[];
 
     void agregarRenglon(ProyeccionRenglon r) {
       salida.add(RenglonTabla(
-        alto: _altoRenglon,
+        alto: _altoRenglon * escala,
         fijo: _CeldaNombre(renglon: r, vista: vista),
         desplazable: _CeldaDatos(renglon: r, vista: vista, anchos: anchos),
       ));
@@ -593,7 +626,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
         final subtotal = vista.redondeada.subtotalDe(items);
 
         salida.add(RenglonTabla(
-          alto: _altoGrupo,
+          alto: _altoGrupo * escala,
           esGrupo: true,
           fijo: _EtiquetaGrupo(nombre: nombre, cuantos: items.length),
           desplazable: _SubtotalGrupo(
@@ -615,7 +648,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
     // que verse, o el gran total no cuadraría con la suma de los renglones.
     for (final linea in resultado.lineasCuadrilla.where((l) => !l.repartido)) {
       salida.add(RenglonTabla(
-        alto: _altoRenglon,
+        alto: _altoRenglon * escala,
         fijo: _LineaCuadrillaNombre(
           nombre: vista.nombreCuadrilla[linea.cuadrillaId] ?? 'Cuadrilla',
           ajuste: linea.ajuste,

@@ -327,7 +327,12 @@ class AppTheme {
         selectedColor: c.textStrong,
         secondarySelectedColor: c.textStrong,
         side: BorderSide(color: c.border),
-        labelStyle: textTheme.labelMedium?.copyWith(color: c.text),
+        // El FilterChip seleccionado usa este mismo estilo (`secondaryLabelStyle`
+        // es solo del ChoiceChip): con un color fijo quedaba oscuro sobre oscuro.
+        labelStyle: textTheme.labelMedium?.copyWith(
+            color: WidgetStateColor.resolveWith((estados) =>
+                estados.contains(WidgetState.selected) ? onPrimary : c.text)),
+        checkmarkColor: onPrimary,
         secondaryLabelStyle: textTheme.labelMedium?.copyWith(color: onPrimary),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         shape: const StadiumBorder(),
