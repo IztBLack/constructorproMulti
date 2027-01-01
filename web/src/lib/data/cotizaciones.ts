@@ -1,3 +1,4 @@
+import { desglosar, preciosParaObjetivo, sumaPartidas } from './dinero';
 import { createClient } from '@/lib/supabase/server';
 import { getEmpresaUsuario } from './empresa';
 import { buildSnapshot } from './cotizacion-diff';
@@ -86,26 +87,20 @@ export interface TotalesCotizacion {
 }
 
 export function calcularTotales(cotizacion: CotizacionConDetalle): TotalesCotizacion {
-  const subtotal = cotizacion.secciones.reduce(
-    (accSeccion, seccion) =>
-      accSeccion +
-      seccion.partidas.reduce((acc, p) => acc + p.cantidad * p.precio_unitario, 0),
-    0,
-  );
-
-  const descuentoPct = cotizacion.descuento ?? 0;
-  const descuentoMonto = subtotal * (descuentoPct / 100);
-  const baseConDescuento = subtotal - descuentoMonto;
+  const subtotal = sumaPartidas(cotizacion.secciones.flatMap((s) => s.partidas));
 
   // La tasa sale de la COTIZACIÓN, no de la configuración de la empresa: cada
   // una guarda la suya (migración 0017) para que cambiar el IVA por defecto no
   // reescriba el total de documentos ya enviados y aceptados por un cliente.
   // El `?? IVA_POR_DEFECTO` cubre las filas leídas antes de aplicar 0017.
   const ivaPct = cotizacion.iva_porcentaje ?? IVA_POR_DEFECTO;
-  const ivaMonto = cotizacion.iva_enabled ? baseConDescuento * (ivaPct / 100) : 0;
-  const total = baseConDescuento + ivaMonto;
+  const { descuentoMonto, base, ivaMonto, total } = desglosar(
+    subtotal,
+    cotizacion.descuento ?? 0,
+    cotizacion.iva_enabled ? ivaPct : 0,
+  );
 
-  return { subtotal, descuentoMonto, baseConDescuento, ivaMonto, ivaPct, total };
+  return { subtotal, descuentoMonto, baseConDescuento: base, ivaMonto, ivaPct, total };
 }
 
 /// --- Escritura ---------------------------------------------------------
@@ -723,12 +718,22 @@ export async function ajustarPreciosCotizacion(
   if (!detalle) return { n: 0, error: 'Cotización no encontrada.' };
 
   const partidas = detalle.secciones.flatMap((s) => s.partidas);
+  return guardarPrecios(
+    supabase,
+    partidas.map((p) => ({ id: p.id, precio: p.precio_unitario * factor })),
+  );
+}
+
+async function guardarPrecios(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  precios: { id: string; precio: number }[],
+): Promise<{ n: number; error: string | null }> {
   const now = Date.now();
   let n = 0;
-  for (const p of partidas) {
+  for (const p of precios) {
     const { error: updErr } = await supabase
       .from('partidas')
-      .update({ precio_unitario: p.precio_unitario * factor, updated_at: now })
+      .update({ precio_unitario: p.precio, updated_at: now })
       .eq('id', p.id);
     if (updErr) return { n, error: updErr.message };
     n++;
@@ -737,10 +742,9 @@ export async function ajustarPreciosCotizacion(
 }
 
 /**
- * Ajusta los precios para que el TOTAL final (con descuento + IVA) quede EXACTO
- * en `objetivo`. El total escala linealmente con los precios de las partidas, así
- * que basta multiplicar todas por `objetivo / totalActual` — se conserva la
- * proporción entre partidas y secciones. Reutiliza `ajustarPreciosCotizacion`.
+ * Ajusta los precios para que el TOTAL final (con descuento + IVA) quede en
+ * `objetivo`, conservando la proporción entre partidas y secciones. El reparto
+ * de centavos vive en `preciosParaObjetivo`.
  */
 export async function ajustarPreciosCotizacionAObjetivo(
   cotId: string,
@@ -762,7 +766,17 @@ export async function ajustarPreciosCotizacionAObjetivo(
     };
   }
 
-  return ajustarPreciosCotizacion(cotId, objetivo / totalActual);
+  const partidas = detalle.secciones.flatMap((s) => s.partidas);
+  const precios = preciosParaObjetivo(
+    partidas,
+    objetivo,
+    detalle.descuento ?? 0,
+    detalle.iva_enabled ? (detalle.iva_porcentaje ?? IVA_POR_DEFECTO) : 0,
+  );
+  return guardarPrecios(
+    await createClient(),
+    partidas.map((p, i) => ({ id: p.id, precio: precios[i] })),
+  );
 }
 
 /**

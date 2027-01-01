@@ -10,6 +10,7 @@ import '../core/pdf/textos_finales.dart';
 import '../data/repositories_lista_material.dart';
 import '../data/repositories_nota_obra.dart';
 import '../domain/listas/listas_calculo.dart';
+import '../domain/logic/dinero.dart';
 import '../domain/logic/notas_obra_calculo.dart';
 import '../domain/logic/flujo_calculator.dart';
 import '../domain/logic/nomina_calculator.dart';
@@ -616,7 +617,7 @@ class PdfService {
               if (tieneAvance) 'Aportado', if (tieneAvance) '%',
             ],
             data: pts.map((p) {
-              final importe = p.cantidad * p.precioUnitario;
+              final importe = importePartida(p.cantidad, p.precioUnitario);
               final aportado = aportadoPorPartida[p.id] ?? 0;
               final pct = importe > 0 ? aportado / importe * 100 : 0;
               // Partida sin precio: celdas en blanco, igual que la web. Un
@@ -636,7 +637,7 @@ class PdfService {
           // relacion de materiales sin precios- no se imprime: un "$0.00" ahi
           // se leeria como "sale gratis".
           final subtotalSeccion = pts.fold<double>(
-              0, (acc, p) => acc + p.cantidad * p.precioUnitario);
+              0, (acc, p) => acc + importePartida(p.cantidad, p.precioUnitario));
           if (subtotalSeccion > 0) {
             widgets.add(_subtotalSeccion(subtotalSeccion));
           }

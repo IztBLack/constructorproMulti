@@ -2,6 +2,7 @@
 /// Todas las queries usan RLS de Supabase — el cliente autenticado solo recibe SUS datos.
 /// No filtrar manualmente por cliente_id: RLS lo hace. Solo agregar .is('deleted_at', null).
 
+import { desglosar, sumaPartidas } from './dinero';
 import { createClient } from '@/lib/supabase/server';
 import { IVA_POR_DEFECTO } from './types';
 import { listExtrasAprobadosCliente, type ExtraAprobado } from './cambios';
@@ -124,28 +125,16 @@ function mapEstadoObra(activa: boolean, avance: number): EstadoObraPortal {
 // ─── Helper: calcular totales de una cotización ───────────────────────────────
 
 export function calcularTotales(cot: CotizacionPortalConDetalle): TotalesCotizacionPortal {
-  const subtotal = cot.secciones.reduce((accSec, sec) => {
-    return (
-      accSec +
-      sec.partidas.reduce((accPar, p) => accPar + p.cantidad * p.precio_unitario, 0)
-    );
-  }, 0);
-
-  const descuentoMonto = subtotal * ((cot.descuento ?? 0) / 100);
-  const base = subtotal - descuentoMonto;
-  const ivaMonto = cot.iva_enabled ? base * ((cot.iva_porcentaje ?? IVA_POR_DEFECTO) / 100) : 0;
-  const total = base + ivaMonto;
-
-  return { subtotal, descuentoMonto, base, ivaMonto, ivaPct: cot.iva_porcentaje ?? IVA_POR_DEFECTO, total };
+  const subtotal = sumaPartidas(cot.secciones.flatMap((s) => s.partidas));
+  const ivaPct = cot.iva_porcentaje ?? IVA_POR_DEFECTO;
+  return { subtotal, ivaPct, ...desglosar(subtotal, cot.descuento ?? 0, cot.iva_enabled ? ivaPct : 0) };
 }
 
 /// Versión simplificada para listas (sin secciones/partidas): usa solo el total de pagos
 /// o el total calculado si se tienen las partidas. Esta función recibe subtotal ya calculado.
 export function calcularTotalSimple(cot: Pick<CotizacionPortal, 'descuento' | 'iva_enabled' | 'iva_porcentaje'>, subtotal: number): number {
-  const descuentoMonto = subtotal * ((cot.descuento ?? 0) / 100);
-  const base = subtotal - descuentoMonto;
-  const ivaMonto = cot.iva_enabled ? base * ((cot.iva_porcentaje ?? IVA_POR_DEFECTO) / 100) : 0;
-  return base + ivaMonto;
+  const ivaPct = cot.iva_enabled ? (cot.iva_porcentaje ?? IVA_POR_DEFECTO) : 0;
+  return desglosar(subtotal, cot.descuento ?? 0, ivaPct).total;
 }
 
 // ─── Queries ─────────────────────────────────────────────────────────────────

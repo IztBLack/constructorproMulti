@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { diasDelPeriodo, esPeriodoPago, salarioDiarioDesdePeriodo } from './salario';
+import {
+  diasDelPeriodo,
+  esPeriodoPago,
+  salarioDiarioDesdePeriodo,
+  salarioDiarioVigente,
+} from './salario';
 
 /// El sueldo capturado es SEMANAL, QUINCENAL o MENSUAL; el salario diario —el
 /// número que después multiplica la nómina— se deriva de aquí y no se edita a
@@ -43,10 +48,10 @@ describe('salarioDiarioDesdePeriodo', () => {
     expect(salarioDiarioDesdePeriodo(7150, 'QUINCENAL', 6)).toBe(550);
   });
 
-  test('redondea a centavos, no a pesos', () => {
-    // 10000 / 26 = 384.615384… → 384.62. Truncar a pesos le quitaría a la
-    // persona hasta un peso por día, unos 26 al mes.
-    expect(salarioDiarioDesdePeriodo(10000, 'MENSUAL', 6)).toBe(384.62);
+  test('no redondea: el periodo completo vuelve a dar el sueldo', () => {
+    // A centavos, 2,000 por semana pagaban 333.33 × 6 = 1,999.98.
+    expect(salarioDiarioDesdePeriodo(2000, 'SEMANAL', 6)! * 6).toBeCloseTo(2000, 8);
+    expect(salarioDiarioDesdePeriodo(10000, 'MENSUAL', 6)! * 26).toBeCloseTo(10000, 8);
   });
 
   test('sin monto, o con monto no positivo, devuelve null', () => {
@@ -71,5 +76,17 @@ describe('esPeriodoPago', () => {
     expect(esPeriodoPago('semanal')).toBe(false);
     expect(esPeriodoPago('DIARIO')).toBe(false);
     expect(esPeriodoPago('')).toBe(false);
+  });
+});
+
+describe('salarioDiarioVigente', () => {
+  test('una ficha vieja, guardada a centavos, usa el diario exacto', () => {
+    expect(salarioDiarioVigente(333.33, 2000, 'SEMANAL', 6)).toBe(2000 / 6);
+  });
+
+  test('respeta un diario que no sale del sueldo del periodo', () => {
+    expect(salarioDiarioVigente(400, 2000, 'SEMANAL', 6)).toBe(400);
+    expect(salarioDiarioVigente(400, null, 'SEMANAL', 6)).toBe(400);
+    expect(salarioDiarioVigente(null, 2000, 'SEMANAL', 6)).toBeNull();
   });
 });

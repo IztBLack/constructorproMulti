@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { formatCurrency } from '@/lib/data/format';
+import { aCentavos } from '@/lib/data/dinero';
 import { salarioDiarioDesdePeriodo } from '@/lib/data/salario';
 import type { Colaborador, Puesto } from '@/lib/data/types';
 import type { SueldoProyectado } from '@/lib/data/proyeccion-nomina';
@@ -96,12 +97,12 @@ export function ModalAgregarMasivo(props: Props) {
       if (!c) continue;
       const diario =
         c.salario_personalizado ?? puestoPorId[c.puesto_id ?? '']?.salario_dia_default ?? 0;
-      total += diario * Math.min(Math.max(c.dias_semana ?? 6, 1), 7);
+      total += aCentavos(diario * Math.min(Math.max(c.dias_semana ?? 6, 1), 7));
     }
     for (const r of renglones.filter(esValida)) {
       const diario =
         salarioDiarioDesdePeriodo(r.sueldo.monto, r.sueldo.periodo, r.sueldo.diasSemana) ?? 0;
-      total += diario * r.sueldo.diasSemana * Math.max(0, r.cuantas);
+      total += aCentavos(diario * r.sueldo.diasSemana) * Math.max(0, r.cuantas);
     }
     return total;
   }, [elegidos, renglones, colaboradores, puestoPorId]);

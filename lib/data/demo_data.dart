@@ -22,7 +22,18 @@ class DemoData {
   static const _uuid = Uuid();
   static const _semanas = 26; // ~6 meses
 
+  /// Devuelve false, sin tocar nada, si ya hay algo capturado: cargar los
+  /// ejemplos vacía las tablas operativas.
   static Future<bool> generar(AppDatabase db) async {
+    for (final t in const [
+      'obras', 'colaboradores', 'puestos', 'cotizaciones', 'movimientos', //
+    ]) {
+      final viva = await db
+          .customSelect('SELECT 1 FROM $t WHERE deleted_at IS NULL LIMIT 1')
+          .getSingleOrNull();
+      if (viva != null) return false;
+    }
+
     final rnd = Random(7);
     final lunesActual = Semana.inicioSemana(DateTime.now());
 

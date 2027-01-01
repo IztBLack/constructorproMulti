@@ -129,6 +129,23 @@ void main() {
     expect(find.bySemanticsLabel('Pase de lista de Ana'), findsOneWidget);
   });
 
+  prueba('quien no tiene cuadrilla va bajo su propio título', (t) async {
+    final carla = await t.runAsync(() => ColaboradorRepository(db)
+        .crearPorNombre(nombre: 'Carla', obraId: 'obra-1', empresaId: 'emp-1'));
+    await t.pumpWidget(montar());
+    await t.pumpAndSettle();
+
+    final titulo = find.text('Sin cuadrilla');
+    expect(titulo, findsOneWidget);
+    expect(t.getTopLeft(titulo).dy, greaterThan(t.getTopLeft(find.text('Beto')).dy));
+    expect(t.getTopLeft(titulo).dy, lessThan(t.getTopLeft(find.text('Carla')).dy));
+
+    await t.ensureVisible(find.text('Todos completo').last);
+    await t.tap(find.text('Todos completo').last);
+    await t.pumpAndSettle();
+    expect(await fracciones(t), {ana: 0.5, carla: 1.0});
+  });
+
   prueba('"marcar a todos completo" avisa a quién sobrescribió y se deshace',
       (t) async {
     await t.pumpWidget(montar());
