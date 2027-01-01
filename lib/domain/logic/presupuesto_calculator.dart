@@ -21,13 +21,18 @@ class PresupuestoTotales {
 ///
 /// Reglas (contrato):
 /// - subtotal = Σ(cantidad × precioUnitario)
-/// - descuento = subtotal × (descuentoPorcentaje/100)
+/// - descuento = subtotal × (descuentoPorcentaje/100), acotado a 0–100 %
 /// - base = subtotal − descuento
 /// - iva = base × (ivaPercentage/100)  (solo si ivaEnabled)
 /// - total = base + iva
 /// - saldoRestante = total − totalPagado
 class PresupuestoCalculator {
   const PresupuestoCalculator();
+
+  /// El descuento que de verdad se aplica: entre 0 y 100, como en la web. Sin
+  /// tope, un 150 % tecleado de más deja el total en negativo.
+  static double acotarDescuento(double porcentaje) =>
+      porcentaje.clamp(0.0, 100.0).toDouble();
 
   PresupuestoTotales calcular({
     required List<Partida> partidas,
@@ -37,7 +42,7 @@ class PresupuestoCalculator {
     double totalPagado = 0.0,
   }) {
     final subtotal = partidas.fold<double>(0.0, (acc, p) => acc + p.total);
-    final descuento = subtotal * (descuentoPorcentaje / 100.0);
+    final descuento = subtotal * (acotarDescuento(descuentoPorcentaje) / 100.0);
     final base = subtotal - descuento;
     final iva = ivaEnabled ? base * (ivaPercentage / 100.0) : 0.0;
     final total = base + iva;

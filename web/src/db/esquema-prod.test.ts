@@ -136,13 +136,6 @@ async function seguridadDe(db: PGlite): Promise<Seguridad> {
   return { funciones, policies, triggers, rls };
 }
 
-const PROYECCION_GUARDADA =
-  'La crea `supabase/migrations/0034_proyeccion_guardada.sql`, que solo existe en la rama ' +
-  '`bulk-collab-salary` (= origin/claude/bulk-collaborators-salary-edit-49glwi, commits 8caa9cb y ' +
-  '8e65966 "la 0034 en producción"), sin mergear a main ni a la rama de integración. Choca de número ' +
-  'con `0034_nota_para_y_porcentaje.sql`. Al mergear esa rama hay que renumerarla (0047 o la que siga) ' +
-  'y entonces sale de esta lista (tabla, sus 3 policies, su trigger y su RLS).';
-
 const FUNCION_A_MANO =
   'Existe en producción (SECURITY INVOKER; EXECUTE solo para authenticated, sin anon ni PUBLIC) y no ' +
   'aparece en ninguna migración, archivo ni commit de ninguna rama del repo (`git log --all -S`), ni la ' +
@@ -157,12 +150,6 @@ const FUNCION_A_MANO =
  * la lista no se quede vieja cuando alguien la resuelva).
  */
 export const DIFERENCIAS_CONOCIDAS: readonly { diferencia: string; porque: string }[] = [
-  { diferencia: `tabla proyeccion_guardada: ${PROD}`, porque: PROYECCION_GUARDADA },
-  { diferencia: `policy public.proyeccion_guardada.proyeccion_guardada_insert: ${PROD}`, porque: PROYECCION_GUARDADA },
-  { diferencia: `policy public.proyeccion_guardada.proyeccion_guardada_read: ${PROD}`, porque: PROYECCION_GUARDADA },
-  { diferencia: `policy public.proyeccion_guardada.proyeccion_guardada_update: ${PROD}`, porque: PROYECCION_GUARDADA },
-  { diferencia: `trigger proyeccion_guardada.trg_srv_upd: ${PROD}`, porque: PROYECCION_GUARDADA },
-  { diferencia: 'RLS de proyeccion_guardada: en el repo = sin tabla; en producción = true', porque: PROYECCION_GUARDADA },
   { diferencia: `función equipo_activo_por_obra(): ${PROD}`, porque: FUNCION_A_MANO },
   { diferencia: `función flujo_por_obra(): ${PROD}`, porque: FUNCION_A_MANO },
   { diferencia: `función subtotal_por_cotizacion(p_estados text[]): ${PROD}`, porque: FUNCION_A_MANO },

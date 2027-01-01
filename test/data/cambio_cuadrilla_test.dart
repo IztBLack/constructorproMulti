@@ -307,6 +307,7 @@ void main() {
       await repo.agregarMiembro(cuadrillaId: 'qA', colaboradorId: 'c1');
       await repo.setJefe('qA', 'c1');
       final sinJefe = await mov.moverAObra(
+          obraOrigenId: 'o1',
           obraDestinoId: 'o2',
           colaboradorId: 'c1',
           fechaHoy: miercoles,
@@ -322,6 +323,7 @@ void main() {
     test('"No, solo mover": conserva su cuadrilla', () async {
       await repo.agregarMiembro(cuadrillaId: 'qA', colaboradorId: 'c1');
       final sinJefe = await mov.moverAObra(
+          obraOrigenId: 'o1',
           obraDestinoId: 'o2', colaboradorId: 'c1', fechaHoy: miercoles);
       expect(sinJefe, isEmpty);
       expect((await vigentes()).map((m) => m.cuadrillaId), ['qA']);

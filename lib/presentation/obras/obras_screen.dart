@@ -420,7 +420,11 @@ class _ObrasScreenState extends ConsumerState<ObrasScreen> {
                       title: Text('Desarchivar'),
                     ),
                   ),
-                const PopupMenuItem(value: 'eliminar', child: Text('Eliminar')),
+                if (ref.read(puedeEliminarObraProvider))
+                  const PopupMenuItem(
+                    value: 'eliminar',
+                    child: Text('Eliminar'),
+                  ),
               ],
             ),
       onTap: () => Navigator.of(
@@ -499,6 +503,7 @@ class _ObrasScreenState extends ConsumerState<ObrasScreen> {
   }
 
   Future<void> _confirmDelete(Obra obra) async {
+    if (!ref.read(puedeEliminarObraProvider)) return;
     // Eliminar una obra completa es irreversible y arrastra su historial:
     // confirmación destructiva (botón en color de error) con mensaje fuerte.
     final ok = await confirmDialog(

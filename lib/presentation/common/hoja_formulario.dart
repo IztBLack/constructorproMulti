@@ -74,11 +74,13 @@ class _HojaFormularioState extends State<HojaFormulario> {
       // El teclado empuja la hoja hacia arriba en vez de tapar los campos.
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
+        // `useSafeArea` NO reserva abajo: sin esto, los botones de Android
+        // quedan encima de «Cancelar». Con el teclado abierto vale 0.
+        padding: EdgeInsets.fromLTRB(
           AppSpacing.lg,
           0,
           AppSpacing.lg,
-          AppSpacing.lg,
+          AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
         ),
         child: Form(
           key: _form,

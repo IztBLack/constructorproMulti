@@ -4,6 +4,7 @@ import {
   esRolInvitable,
   manejaComprobantes,
   nombreRol,
+  puedeEliminarObra,
   rutaBloqueadaPara,
   rutaNavPermitida,
   vePreciosDeCompras,
@@ -25,6 +26,13 @@ describe('roles de F6 (presentación)', () => {
     expect(capturaEnObra('rol_nuevo')).toBe(false);
     expect(manejaComprobantes('residente')).toBe(true);
     expect(manejaComprobantes('almacen')).toBe(false);
+  });
+
+  it('solo admin y supervisor eliminan una obra', () => {
+    for (const r of ['admin', 'supervisor']) expect(puedeEliminarObra(r)).toBe(true);
+    for (const r of ['residente', 'contador', 'colaborador', 'compras', 'almacen', '', null]) {
+      expect(puedeEliminarObra(r)).toBe(false);
+    }
   });
 
   it('D1: ninguno de los roles nuevos ve utilidad; el residente sí la raya de su obra', () => {

@@ -110,7 +110,8 @@ class ProyeccionCalculator {
     final destajosSinteticos = <Destajo>[];
 
     for (final c in activos) {
-      final obraBase = obraPorColaborador[c.id] ?? '';
+      final obraBase =
+          estado.obraBaseDe(c.id, obraPorColaborador[c.id] ?? '');
       final reales = realPorDia[c.id] ?? const <int, double>{};
 
       if (c.tipoPago == TipoPago.dia) {
@@ -189,7 +190,8 @@ class ProyeccionCalculator {
     final renglones = <ProyeccionRenglon>[];
     for (final c in activos) {
       final item = itemPorId[c.id];
-      final obraBase = obraPorColaborador[c.id] ?? '';
+      final obraBase =
+          estado.obraBaseDe(c.id, obraPorColaborador[c.id] ?? '');
       final reales = realPorDia[c.id] ?? const <int, double>{};
       final proyectados = estado.diasDe(c.id);
       final puesto = puestoPorId[c.puestoId];
@@ -262,7 +264,9 @@ class ProyeccionCalculator {
 
       renglones.add(ProyeccionRenglon(
         colaborador: c,
-        puestoNombre: item?.puestoNombre ?? puesto?.nombre ?? 'Sin Puesto',
+        puestoNombre: puesto == null && esPlaza(c.id)
+            ? 'Puesto libre'
+            : item?.puestoNombre ?? puesto?.nombre ?? 'Sin Puesto',
         cuadrillaId: cuadrillaPorColaborador[c.id],
         salarioDia: salarioDia,
         celdas: celdas,

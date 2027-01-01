@@ -20,6 +20,7 @@ import 'repositories_cotizacion.dart';
 import 'repositories_lista_material.dart';
 import 'repositories_nota_obra.dart';
 import 'repositories_bitacora.dart';
+import 'repositories_proyeccion.dart';
 import '../core/storage/fotos_bitacora_storage.dart';
 
 /// Pestañas del shell inferior, en su orden. Se guardan por NOMBRE y no por
@@ -206,6 +207,15 @@ final bitacoraRepositoryProvider = Provider<BitacoraRepository>((ref) =>
     BitacoraRepository(ref.watch(databaseProvider),
         ref.watch(fotosBitacoraStorageProvider)));
 
+/// Proyecciones de nómina guardadas con nombre (esquema local v17, Supabase 0051).
+final proyeccionRepositoryProvider = Provider<ProyeccionRepository>(
+    (ref) => ProyeccionRepository(ref.watch(databaseProvider)));
+
+/// La lista de proyecciones guardadas, la más reciente primero.
+final proyeccionesGuardadasProvider =
+    StreamProvider<List<ProyeccionGuardadaRow>>(
+        (ref) => ref.watch(proyeccionRepositoryProvider).watchTodas());
+
 // ---------------- Streams ----------------
 final obrasProvider = StreamProvider<List<Obra>>(
     (ref) => ref.watch(obraRepositoryProvider).watchAll());
@@ -236,6 +246,13 @@ final catalogoCountProvider = StreamProvider<int>(
 final colaboradoresPorObraProvider =
     StreamProvider.family<List<Colaborador>, String>((ref, obraId) =>
         ref.watch(colaboradorRepositoryProvider).watchActivosPorObra(obraId));
+
+/// A quién se le paga en la obra en ese rango (ver
+/// [ColaboradorRepository.watchParaNomina]).
+final colaboradoresNominaProvider =
+    StreamProvider.family<List<Colaborador>, RangoObra>((ref, r) => ref
+        .watch(colaboradorRepositoryProvider)
+        .watchParaNomina(r.obraId, r.start, r.end));
 
 final movimientosPorObraProvider =
     StreamProvider.family<List<Movimiento>, String>((ref, obraId) =>
@@ -421,6 +438,3 @@ final movimientosDeCotizacionProvider =
     StreamProvider.family<List<Movimiento>, String>((ref, cotId) =>
         ref.watch(movimientoRepositoryProvider).watchPorCotizacion(cotId));
 
-/// Cotización ligada a una obra (para ligar gastos a partidas).
-final cotizacionDeObraProvider = FutureProvider.family<Cotizacion?, String>(
-    (ref, obraId) => ref.watch(cotizacionRepositoryProvider).cotizacionDeObra(obraId));

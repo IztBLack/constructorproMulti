@@ -71,6 +71,14 @@ export function capturaEnObra(rol: Rol | null | undefined): boolean {
   return typeof rol === 'string' && ROLES_CAMPO.includes(rol);
 }
 
+/**
+ * ¿Puede eliminar una obra completa? Solo admin y supervisor: el residente la
+ * edita, no la borra (0042). Con la 0052 el servidor también se lo rechaza.
+ */
+export function puedeEliminarObra(rol: string | null | undefined): boolean {
+  return rol === 'admin' || rol === 'supervisor';
+}
+
 /** Personal de oficina que sube/quita comprobantes de caja (0024 + residente). */
 const ROLES_COMPROBANTES: readonly string[] = ['admin', 'supervisor', 'contador', 'residente'];
 export function manejaComprobantes(rol: Rol | null | undefined): boolean {

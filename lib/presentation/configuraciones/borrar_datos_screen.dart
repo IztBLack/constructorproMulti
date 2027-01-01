@@ -2,13 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/sync/cloud_providers.dart';
-import '../../core/sync/sync_status.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/maintenance_repository.dart';
 import '../../data/providers.dart';
 import '../common/app_badge.dart';
 import '../common/lista_agrupada.dart';
 import '../common/app_snackbar.dart';
+
+/// Todo lo que solo existe en este teléfono, con la misma cuenta que usa el
+/// cierre de sesión. El indicador de sync no sirve aquí: no incluye lo que el
+/// sync apartó (`skipped`, `ajena`), y eso también se perdería.
+final _sinSubirProvider = StreamProvider.autoDispose<int>((ref) async* {
+  final db = ref.watch(databaseProvider);
+  yield await db.contarSinSubir();
+  await for (final _ in db.tableUpdates()) {
+    yield await db.contarSinSubir();
+  }
+});
 
 /// Ajustes → Borrar datos del teléfono.
 ///
@@ -32,15 +42,20 @@ class BorrarDatosScreen extends ConsumerWidget {
     // Qué se pierde de verdad: el borrado es directo en el teléfono, así que
     // lo que no ha subido no tiene otra copia.
     final conSesion = ref.watch(currentUserProvider) != null;
-    final s = ref.watch(syncStatusProvider);
-    final sinSubir = s.pendientes + s.errores + s.conflictos;
+    // Null mientras cuenta o si falla: no se afirma que todo ya subió.
+    final sinSubir = ref.watch(_sinSubirProvider).asData?.value;
+    final perdida = switch (sinSubir) {
+      null => ' Ojo: puede haber cambios que todavía no suben; esos sí se '
+          'perderían.',
+      0 => '',
+      _ => ' Ojo: tienes $sinSubir cambio(s) que todavía no suben; esos sí se '
+          'perderían.',
+    };
     final aviso = !conSesion
         ? 'Sin cuenta conectada, nada de esto tiene copia en la nube: lo que '
               'borres se pierde. No se puede deshacer.'
         : 'Esto borra solo lo que hay en este teléfono y no se puede '
-              'deshacer. Lo que ya está en la nube no se borra.'
-              '${sinSubir > 0 ? ' Ojo: tienes $sinSubir cambio(s) que todavía '
-                        'no suben; esos sí se perderían.' : ''}';
+              'deshacer. Lo que ya está en la nube no se borra.$perdida';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Borrar datos del teléfono')),

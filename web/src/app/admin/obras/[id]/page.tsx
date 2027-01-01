@@ -35,7 +35,7 @@ import { acumuladosDe, getAvanceFisicoObra, listEstimacionesObra } from '@/lib/d
 import { avanceFinanciero } from '@/lib/estimaciones/avance';
 import { costoTotal } from '@/lib/data/presupuesto-obra';
 import { AvanceFisicoFinanciero } from '@/components/estimaciones/avance-fisico-financiero';
-import { capturaEnObra } from '@/lib/auth/roles';
+import { capturaEnObra, puedeEliminarObra } from '@/lib/auth/roles';
 import { getIvaEstadoCuenta } from '@/lib/data/iva-obra';
 import { separarIvaCobrado } from '@/lib/cliente/estado-cuenta-calculo';
 
@@ -151,7 +151,12 @@ export default async function ObraDetallePage({
     <div className="space-y-6">
       <ObraTabs obraId={id} />
 
-      <ObraHeader obra={obra} clientes={clientes} obras={obrasLite} />
+      <ObraHeader
+        obra={obra}
+        clientes={clientes}
+        obras={obrasLite}
+        puedeEliminar={puedeEliminarObra(rol)}
+      />
 
       {fisicoFinanciero && <AvanceFisicoFinanciero {...fisicoFinanciero} />}
 

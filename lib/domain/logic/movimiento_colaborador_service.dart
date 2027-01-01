@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart';
 
 import '../../core/db/app_database.dart';
@@ -9,9 +11,9 @@ import '../../data/repositories_cuadrilla.dart';
 ///
 /// Reasignación NO destructiva: la obra destino pasa a ser su última obra
 /// asignada (vía [ColaboradorRepository.asignarObra], que fija fechaIngreso=now)
-/// y la asistencia del día se registra en destino. NO se desvincula de la obra
-/// anterior: se conserva el historial. Ambos efectos van en una transacción
-/// para no dejar una reasignación a medias si falla el registro de asistencia.
+/// y la jornada del día pasa a destino (la de origen queda en 0). NO se
+/// desvincula de la obra anterior: se conserva el historial de los demás días.
+/// Todo va en una transacción para no dejar una reasignación a medias.
 class MovimientoColaboradorService {
   final ColaboradorRepository colaboradores;
   final AsistenciaRepository asistencias;
@@ -35,6 +37,7 @@ class MovimientoColaboradorService {
   /// fallaba, la pantalla decía "sigue en esta obra" cuando ya se había movido.
   /// Devuelve las cuadrillas que dejó siendo su jefe (quedaron sin jefe).
   Future<List<String>> moverAObra({
+    required String obraOrigenId,
     required String obraDestinoId,
     required String colaboradorId,
     double? salarioDiaOverride,
@@ -48,11 +51,44 @@ class MovimientoColaboradorService {
           colaboradorId: colaboradorId,
           salarioDiaOverride: salarioDiaOverride,
         );
+        // La jornada del día se MUEVE: si la obra de origen la conservara, se
+        // pagaría doble. Solo se toca esa fecha; lo de otras obras (medio día
+        // en una tercera) se queda como está.
+        final delDia = await (db.select(db.asistencias)
+              ..where((t) =>
+                  t.colaboradorId.equals(colaboradorId) &
+                  t.fecha.equals(fechaHoy) &
+                  t.obraId.isIn([obraOrigenId, obraDestinoId]) &
+                  t.deletedAt.isNull()))
+            .get();
+        double fraccionEn(String obraId) => delDia
+            .where((a) => a.obraId == obraId)
+            .fold(0.0, (suma, a) => suma + a.fraccion);
+        final enOrigen = fraccionEn(obraOrigenId);
+        final enDestino = fraccionEn(obraDestinoId);
+        // Lo que queda ocupado en obras que no participan en el movimiento.
+        final enOtras = await asistencias.fraccionOtrasObras(
+                colaboradorId, fechaHoy, obraDestinoId) -
+            enOrigen;
+        // Sin marca en origen no hay nada que sumar a lo que destino ya tenga.
+        // Nunca pasa de 1 jornada (regla 0016) ni le baja a destino.
+        final fraccionDestino = enOrigen == 0 && enDestino > 0
+            ? enDestino
+            : max(enDestino, min(enDestino + fraccionHoy, 1.0 - enOtras));
+
+        if (enOrigen > 0) {
+          await asistencias.setFraccion(
+            obraId: obraOrigenId,
+            colaboradorId: colaboradorId,
+            fecha: fechaHoy,
+            fraccion: 0,
+          );
+        }
         await asistencias.setFraccion(
           obraId: obraDestinoId,
           colaboradorId: colaboradorId,
           fecha: fechaHoy,
-          fraccion: fraccionHoy,
+          fraccion: fraccionDestino,
           // Ausente = respeta la etiqueta que tuviera (regla de setFraccion).
           cuadrillaId: cuadrillaDestinoId == null
               ? const Value.absent()

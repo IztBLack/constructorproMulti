@@ -5,16 +5,27 @@ import '../../core/db/app_database.dart' as db;
 import '../../core/format/format.dart';
 import '../../core/sync/rol_provider.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../data/providers.dart';
+import '../../domain/asistencia/fracciones.dart';
 import '../../domain/logic/proyeccion_nomina.dart';
 import '../../domain/models/models.dart' as dom;
+import '../common/app_badge.dart';
 import '../common/app_snackbar.dart';
 import '../common/empty_state_view.dart';
+import '../common/fila_semana.dart';
+import '../common/lista_agrupada.dart';
 import 'ajuste_sheet.dart';
 import 'ficha_persona.dart';
+import '../../domain/logic/redondeo_proyeccion.dart';
+import 'agregar_masivo_sheet.dart';
+import 'proyecciones_guardadas_sheet.dart';
+import 'redondeo_sheet.dart';
 import 'proyeccion_controller.dart';
 import 'proyeccion_pdf.dart';
 import 'proyeccion_tabla.dart';
+
+part 'proyeccion_lista.dart';
 
 /// Anchos de la tabla. Se declaran juntos porque el encabezado, el cuerpo y el
 /// pie TIENEN que medir lo mismo: son tres filas independientes que solo se ven
@@ -65,16 +76,17 @@ class _Anchos {
   /// nombres de 700 px se ve absurda y aleja el subtotal del renglón. Lo que
   /// quede después se reparte entre los días, que ganan blanco alrededor de la
   /// palomita sin cambiar de significado.
-  factory _Anchos.para(double disponible) {
+  factory _Anchos.para(double disponible, [double escala = 1]) {
     // 1 px del divisor vertical entre la mitad fija y la desplazable.
-    final sobra = disponible - _Col.nombre - _Col.desplazable - 1;
+    final sobra =
+        disponible - (_Col.nombre + _Col.desplazable) * escala - 1;
     if (sobra <= 0) {
-      return const _Anchos(
-        nombre: _Col.nombre,
-        dia: _Col.dia,
-        dias: _Col.dias,
-        subtotal: _Col.subtotal,
-        menu: _Col.menu,
+      return _Anchos(
+        nombre: _Col.nombre * escala,
+        dia: _Col.dia * escala,
+        dias: _Col.dias * escala,
+        subtotal: _Col.subtotal * escala,
+        menu: _Col.menu * escala,
       );
     }
 
@@ -88,11 +100,11 @@ class _Anchos {
     final extraAncha = (resto / 2).clamp(0.0, 60.0);
 
     return _Anchos(
-      nombre: _Col.nombre + extraNombre,
-      dia: _Col.dia + extraDia,
-      dias: _Col.dias + extraDia,
-      subtotal: _Col.subtotal + extraAncha,
-      menu: _Col.menu,
+      nombre: _Col.nombre * escala + extraNombre,
+      dia: _Col.dia * escala + extraDia,
+      dias: _Col.dias * escala + extraDia,
+      subtotal: _Col.subtotal * escala + extraAncha,
+      menu: _Col.menu * escala,
     );
   }
 }
@@ -123,6 +135,13 @@ class _Columna extends StatelessWidget {
 
 const _altoRenglon = 52.0;
 const _altoGrupo = 38.0;
+const _escalaMaxima = 1.4;
+
+/// Cuánto crece la letra del teléfono. Las medidas de la tabla se multiplican
+/// por esto, o los nombres y las fechas se cortarían dentro de su celda.
+double _escalaDe(BuildContext context) =>
+    (MediaQuery.textScalerOf(context).scale(10) / 10)
+        .clamp(1.0, _escalaMaxima);
 
 const _nombresDia = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const _mesesCortos = [
@@ -208,27 +227,70 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     final vista = ref.watch(proyeccionVistaProvider);
     final colores = context.colores;
+    final enLista =
+        MediaQuery.sizeOf(context).width < anchoMinimoTablaSemana;
+    final letraDelTelefono = MediaQuery.textScalerOf(context);
 
-    return Scaffold(
+    final pantalla = Scaffold(
       backgroundColor: colores.page,
       appBar: _appBar(context),
-      body: Column(
+      body: enLista
+          ? _cuerpoLista(vista, letraDelTelefono)
+          : Column(
         children: [
-          _BannerModo(),
+          const _BannerModo(),
           _CintaTotales(
               // La llave por semana descarta el total anterior al cambiar de
               // semana: si no, el delta anunciaría como «cambio» el salto entre
               // dos escenarios distintos.
               key: ValueKey(ref.watch(semanaProyeccionProvider)),
               resultado: vista.resultado,
+              redondeada: vista.redondeada,
+              plazas: _resumenPlazas(vista),
               obraNombre: vista.nombreObraFiltro),
+          if (_resumenPlazas(vista).cuantas > 0)
+            _AvisoPlazas(
+              cuantas: _resumenPlazas(vista).cuantas,
+              monto: _resumenPlazas(vista).monto,
+              total: vista.redondeada.total.mostrado,
+            ),
           _Controles(vista: vista),
           Expanded(child: _cuerpo(context, vista)),
         ],
       ),
       bottomNavigationBar: _BarraAcciones(vista: vista),
     );
+    // Tope de letra para la tabla y las barras, que son densas: al 200 % se
+    // comían el alto y no quedaban renglones. La lista del teléfono y la ficha
+    // de cada persona sí crecen completas.
+    return MediaQuery.withClampedTextScaling(
+        maxScaleFactor: _escalaMaxima, child: pantalla);
   }
+
+  /// En el teléfono: el total fijo y TODO lo demás desplazable, para que los
+  /// avisos no le quiten a la gente su lugar en una pantalla chica.
+  Widget _cuerpoLista(ProyeccionVista vista, TextScaler letra) => Column(
+        children: [
+          _CintaTotales(
+              key: ValueKey(ref.watch(semanaProyeccionProvider)),
+              resultado: vista.resultado,
+              redondeada: vista.redondeada,
+              plazas: _resumenPlazas(vista),
+              obraNombre: vista.nombreObraFiltro,
+              enLista: vista),
+          Expanded(
+            child: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: letra),
+                child: _ListaProyeccion(
+                    vista: vista,
+                    grupos: _grupos(vista),
+                    plazas: _resumenPlazas(vista)),
+              ),
+            ),
+          ),
+        ],
+      );
 
   // ── Barra superior ────────────────────────────────────────────────────────
 
@@ -236,60 +298,141 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
     final lunes = ref.watch(semanaProyeccionProvider);
     // Se observa el escenario (no solo se lee) para que el punto de «hay
     // cambios» aparezca en cuanto se mueve algo.
-    ref.watch(proyeccionEstadoProvider);
+    final escenario = ref.watch(proyeccionEstadoProvider);
+    final hayGente = escenario.participantes.isNotEmpty;
+    final hayPlazas = escenario.participantes.any(esPlaza);
+    final hayEquipo = escenario.participantes.any((id) => !esPlaza(id));
     final tocado = ref.read(proyeccionEstadoProvider.notifier).tocado;
 
-    return AppBar(
-      title: const Text('Proyección de nómina'),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.chevron_left),
-          tooltip: 'Semana anterior',
-          onPressed: () => _moverSemana(-1),
-        ),
-        Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(_rangoSemana(lunes),
-                  style: Theme.of(context).textTheme.labelLarge),
-              // Avisa que ESTA semana tiene trabajo invertido, antes de que el
-              // usuario toque un chevrón que lo borraría.
-              if (tocado)
-                Padding(
-                  padding: const EdgeInsets.only(left: 5),
-                  child: Tooltip(
-                    message: 'Tienes cambios en esta semana',
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                          color: context.colores.chartPayroll,
-                          shape: BoxShape.circle),
-                    ),
+    final sesion = ref.watch(sesionProyeccionProvider);
+
+    // En un teléfono la semana baja a su propia línea: junto al título lo dejaba
+    // en «Proyec…», y con una guardada abierta no se sabía cuál era.
+    final angosta =
+        MediaQuery.sizeOf(context).width < anchoMinimoTablaSemana;
+    final semana = <Widget>[
+      IconButton(
+        icon: const Icon(Icons.chevron_left),
+        tooltip: 'Semana anterior',
+        onPressed: () => _moverSemana(-1),
+      ),
+      Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_rangoSemana(lunes),
+                style: Theme.of(context).textTheme.labelLarge),
+            // Avisa que ESTA semana tiene trabajo invertido, antes de que el
+            // usuario toque un chevrón que lo borraría.
+            if (tocado)
+              Padding(
+                padding: const EdgeInsets.only(left: 5),
+                child: Tooltip(
+                  message: 'Tienes cambios en esta semana',
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                        color: context.colores.chartPayroll,
+                        shape: BoxShape.circle),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
-        IconButton(
-          icon: const Icon(Icons.chevron_right),
-          tooltip: 'Semana siguiente',
-          onPressed: () => _moverSemana(1),
-        ),
+      ),
+      IconButton(
+        icon: const Icon(Icons.chevron_right),
+        tooltip: 'Semana siguiente',
+        onPressed: () => _moverSemana(1),
+      ),
+    ];
+
+    return AppBar(
+      bottom: angosta
+          ? PreferredSize(
+              preferredSize: const Size.fromHeight(48),
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: semana),
+              ),
+            )
+          : null,
+      // El título dice QUÉ proyección se está viendo. Con memoria, «Proyección
+      // de nómina» a secas ya no identifica nada: puede haber diez guardadas.
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(sesion.tieneArchivo ? sesion.nombre : 'Proyección de nómina',
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (sesion.tieneArchivo)
+            Text(
+              sesion.soloLectura ? 'Solo lectura' : 'Editando',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: context.colores.textMuted, fontSize: 11),
+            ),
+        ],
+      ),
+      actions: [
+        if (!angosta) ...semana,
         PopupMenuButton<String>(
           onSelected: (v) async {
             // «Ir a la semana actual» tira el escenario igual que un chevrón:
             // pregunta lo mismo.
             if (v == 'hoy' && await _confirmarCambioDeSemana()) {
-              ref.read(semanaProyeccionProvider.notifier).state =
-                  lunesDeLaSemana(DateTime.now());
+              ref
+                  .read(sesionProyeccionProvider.notifier)
+                  .irASemana(lunesDeLaSemana(DateTime.now()));
             }
             if (v == 'reiniciar') _confirmarReinicio();
+            if (v == 'vacia') _nuevaVacia();
+            if (v == 'quitarTodos') _quitarATodos();
+            if (v == 'quitarEquipo') _quitarATodos(dejarPlazas: true);
+            if (v == 'guardadas' && context.mounted) {
+              await mostrarProyeccionesGuardadas(context);
+            }
+            if (v == 'redondeo' && context.mounted) {
+              await mostrarRedondeoSheet(context);
+            }
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'hoy', child: Text('Ir a la semana actual')),
+          itemBuilder: (_) => [
+            const PopupMenuItem(
+                value: 'guardadas',
+                child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.folder_open_outlined, size: 20),
+                    title: Text('Proyecciones guardadas…'))),
             PopupMenuItem(
+              value: 'redondeo',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calculate_outlined, size: 20),
+                title: const Text('Redondear cifras…'),
+                subtitle: Text(
+                    ref.read(proyeccionEstadoProvider).redondeo.resumenCorto,
+                    style: const TextStyle(fontSize: 11)),
+              ),
+            ),
+            const PopupMenuDivider(),
+            const PopupMenuItem(
+                value: 'hoy', child: Text('Ir a la semana actual')),
+            const PopupMenuItem(
+                value: 'vacia', child: Text('Nueva proyección vacía')),
+            if (!sesion.soloLectura && hayGente)
+              const PopupMenuItem(
+                  value: 'quitarTodos', child: Text('Quitar a todos')),
+            if (!sesion.soloLectura && hayGente && hayPlazas && hayEquipo)
+              const PopupMenuItem(
+                  value: 'quitarEquipo',
+                  child: Text('Quitar al equipo y dejar las plazas')),
+            const PopupMenuItem(
                 value: 'reiniciar', child: Text('Reiniciar la proyección')),
           ],
         ),
@@ -307,9 +450,9 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     final actual = ref.read(semanaProyeccionProvider);
     final lunes = DateTime.fromMillisecondsSinceEpoch(actual);
-    ref.read(semanaProyeccionProvider.notifier).state =
+    ref.read(sesionProyeccionProvider.notifier).irASemana(
         DateTime(lunes.year, lunes.month, lunes.day + 7 * direccion)
-            .millisecondsSinceEpoch;
+            .millisecondsSinceEpoch);
   }
 
   /// `true` si se puede tirar el escenario: o no había nada armado, o el
@@ -322,7 +465,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
         title: const Text('¿Cambiar de semana?'),
         content: const Text(
             'Se pierde lo que armaste en esta semana: los días, los salarios, '
-            'los destajos y los ajustes. La proyección no se guarda.'),
+            'los destajos y los ajustes. Si lo quieres conservar, guárdalo antes.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -334,6 +477,45 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       ),
     );
     return ok == true && mounted;
+  }
+
+  /// Empieza sin nadie, para armar una proyección solo con puestos ficticios.
+  Future<void> _nuevaVacia() async {
+    if (ref.read(proyeccionEstadoProvider.notifier).tocado) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('¿Empezar una proyección vacía?'),
+          content: const Text(
+              'Tienes cambios sin guardar en pantalla y se van a perder.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Empezar vacía')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    ref.read(sesionProyeccionProvider.notifier).nuevaVacia();
+  }
+
+  /// No pregunta porque se puede deshacer: el aviso devuelve el escenario entero.
+  void _quitarATodos({bool dejarPlazas = false}) {
+    final notifier = ref.read(proyeccionEstadoProvider.notifier);
+    final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
+    if (!notifier.quitarATodos(dejarPlazas: dejarPlazas)) return;
+    showAppSnack(
+      context,
+      dejarPlazas
+          ? 'Se quitó al equipo. Quedan solo las plazas.'
+          : 'Se quitó a todos de la proyección.',
+      onUndo: deshacer,
+    );
   }
 
   Future<void> _confirmarReinicio() async {
@@ -355,24 +537,36 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       ),
     );
     if (ok == true && mounted) {
-      ref.read(proyeccionEstadoProvider.notifier).reiniciar();
+      // `nueva()` y no `reiniciar()` a secas: también suelta la guardada, para
+      // que «Guardar» no la reemplace por el escenario vacío.
+      ref.read(sesionProyeccionProvider.notifier).nueva();
     }
   }
 
   // ── Cuerpo ────────────────────────────────────────────────────────────────
 
-  Widget _cuerpo(BuildContext context, ProyeccionVista vista) {
+  /// Cuántas plazas hipotéticas hay en pantalla y cuánto suman.
+  ///
+  /// Se calcula sobre los renglones YA calculados y con el redondeo aplicado,
+  /// para que la resta de la cinta («sin ellas la raya es de…») cuadre con lo
+  /// que se está enseñando arriba.
+  ({int cuantas, double monto}) _resumenPlazas(ProyeccionVista vista) {
+    var cuantas = 0;
+    var monto = 0.0;
+    for (final r in vista.resultado.renglones) {
+      if (!esPlaza(r.colaborador.id)) continue;
+      cuantas++;
+      monto += vista.redondeada.raya(r).mostrado;
+    }
+    return (cuantas: cuantas, monto: monto);
+  }
+
+    Widget _cuerpo(BuildContext context, ProyeccionVista vista) {
     if (vista.cargando && vista.resultado.renglones.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
     if (vista.resultado.renglones.isEmpty) {
-      return EmptyStateView(
-        icon: Icons.table_chart_outlined,
-        title: 'No hay nadie en la proyección.',
-        hint: vista.candidatos.isEmpty
-            ? 'Primero asigna colaboradores a una obra activa.'
-            : 'Agrega colaboradores para empezar a proyectar la semana.',
-      );
+      return const _ProyeccionVacia();
     }
 
     final colores = context.colores;
@@ -386,15 +580,16 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
         final disponible = restricciones.maxWidth < _anchoMaxContenido
             ? restricciones.maxWidth
             : _anchoMaxContenido;
-        final anchos = _Anchos.para(disponible);
+        final escala = _escalaDe(context);
+        final anchos = _Anchos.para(disponible, escala);
         // Si aun creciendo sobra lugar —una tableta ancha—, la tabla se CENTRA
         // en vez de quedarse pegada a la izquierda. Estirar siete columnas de
         // palomita hasta llenar 1600 px daría celdas enormes y vacías; unos
         // márgenes parejos se leen como una decisión y no como un hueco.
         final tabla = TablaCongelada(
           anchoColumnaFija: anchos.nombre,
-          altoEncabezado: 46,
-          altoPie: 54,
+          altoEncabezado: 46 * escala,
+          altoPie: 54 * escala,
           colorBorde: colores.border,
           colorEncabezado: colores.surfaceMuted,
           encabezadoFijo: const _EncabezadoNombre(),
@@ -402,7 +597,10 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
           renglones: _renglones(context, vista, anchos),
           pieFijo: const _PieFijo(),
           pieDesplazable:
-              _PieTotales(resultado: vista.resultado, anchos: anchos),
+              _PieTotales(
+                  resultado: vista.resultado,
+                  redondeada: vista.redondeada,
+                  anchos: anchos),
         );
 
         if (anchos.total >= restricciones.maxWidth) return tabla;
@@ -413,69 +611,83 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
     );
   }
 
+  /// Su obra, con la que le haya puesto el escenario encima.
+  String _obraDe(ProyeccionVista vista, String id) => ref
+      .read(proyeccionEstadoProvider)
+      .obraBaseDe(id, vista.obraPorColaborador[id] ?? '');
+
+  /// La gente agrupada como se pidió. La usan la tabla y la lista, para que las
+  /// dos enseñen los mismos grupos con los mismos subtotales.
+  List<_Grupo> _grupos(ProyeccionVista vista) {
+    final agrupar = ref.watch(agruparProyeccionProvider);
+    final todos = vista.resultado.renglones;
+    if (agrupar == AgruparPor.ninguno) {
+      return [(nombre: null, cuadrillaId: null, subtotal: 0, renglones: todos)];
+    }
+
+    final porGrupo = <String, List<ProyeccionRenglon>>{};
+    for (final r in todos) {
+      final clave = agrupar == AgruparPor.obra
+          ? _obraDe(vista, r.colaborador.id)
+          : (r.cuadrillaId ?? '');
+      (porGrupo[clave] ??= []).add(r);
+    }
+    return [
+      for (final MapEntry(key: clave, value: items) in porGrupo.entries)
+        (
+          nombre: agrupar == AgruparPor.obra
+              ? (vista.nombreObra[clave] ?? 'Sin obra')
+              : (vista.nombreCuadrilla[clave] ?? 'Sin cuadrilla'),
+          // Solo una cuadrilla real admite un ajuste dirigido a ella; un grupo
+          // por obra o el cajón de «sin cuadrilla» no tienen a quién cargárselo.
+          cuadrillaId:
+              agrupar == AgruparPor.cuadrilla && clave.isNotEmpty ? clave : null,
+          // Se suma lo MOSTRADO y no lo exacto: con redondeo activo, un subtotal
+          // exacto debajo de renglones redondeados no cuadraría con lo que se ve.
+          subtotal: vista.redondeada.subtotalDe(items).mostrado,
+          renglones: items,
+        ),
+    ];
+  }
+
   /// Arma los renglones ya agrupados. Cada grupo mete una fila de encabezado con
   /// su subtotal, que es la cifra que de verdad se compara entre cuadrillas.
   List<RenglonTabla> _renglones(
       BuildContext context, ProyeccionVista vista, _Anchos anchos) {
-    final agrupar = ref.watch(agruparProyeccionProvider);
     final resultado = vista.resultado;
+    final escala = _escalaDe(context);
     final salida = <RenglonTabla>[];
 
     void agregarRenglon(ProyeccionRenglon r) {
       salida.add(RenglonTabla(
-        alto: _altoRenglon,
+        alto: _altoRenglon * escala,
         fijo: _CeldaNombre(renglon: r, vista: vista),
         desplazable: _CeldaDatos(renglon: r, vista: vista, anchos: anchos),
       ));
     }
 
-    if (agrupar == AgruparPor.ninguno) {
-      resultado.renglones.forEach(agregarRenglon);
-    } else {
-      final porGrupo = <String, List<ProyeccionRenglon>>{};
-      final orden = <String>[];
-      for (final r in resultado.renglones) {
-        final clave = agrupar == AgruparPor.obra
-            ? (vista.obraPorColaborador[r.colaborador.id] ?? '')
-            : (r.cuadrillaId ?? '');
-        if (!porGrupo.containsKey(clave)) {
-          porGrupo[clave] = [];
-          orden.add(clave);
-        }
-        porGrupo[clave]!.add(r);
-      }
-
-      for (final clave in orden) {
-        final items = porGrupo[clave]!;
-        final nombre = agrupar == AgruparPor.obra
-            ? (vista.nombreObra[clave] ?? 'Sin obra')
-            : (vista.nombreCuadrilla[clave] ?? 'Sin cuadrilla');
-        final subtotal = items.fold<double>(0, (a, r) => a + r.total);
-
+    for (final g in _grupos(vista)) {
+      if (g.nombre != null) {
         salida.add(RenglonTabla(
-          alto: _altoGrupo,
+          alto: _altoGrupo * escala,
           esGrupo: true,
-          fijo: _EtiquetaGrupo(nombre: nombre, cuantos: items.length),
+          fijo: _EtiquetaGrupo(nombre: g.nombre!, cuantos: g.renglones.length),
           desplazable: _SubtotalGrupo(
-            subtotal: subtotal,
-            // Solo una cuadrilla real admite un ajuste dirigido a ella; un
-            // grupo por obra o el cajón de «sin cuadrilla» no tienen a quién
-            // cargárselo.
-            cuadrillaId:
-                agrupar == AgruparPor.cuadrilla && clave.isNotEmpty ? clave : null,
-            nombreCuadrilla: nombre,
+            subtotal: g.subtotal,
+            cuadrillaId: g.cuadrillaId,
+            nombreCuadrilla: g.nombre!,
             anchos: anchos,
           ),
         ));
-        items.forEach(agregarRenglon);
       }
+      g.renglones.forEach(agregarRenglon);
     }
 
     // Ajustes de cuadrilla que NO se repartieron: son parte del total y tienen
     // que verse, o el gran total no cuadraría con la suma de los renglones.
     for (final linea in resultado.lineasCuadrilla.where((l) => !l.repartido)) {
       salida.add(RenglonTabla(
-        alto: _altoRenglon,
+        alto: _altoRenglon * escala,
         fijo: _LineaCuadrillaNombre(
           nombre: vista.nombreCuadrilla[linea.cuadrillaId] ?? 'Cuadrilla',
           ajuste: linea.ajuste,
@@ -486,6 +698,26 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     return salida;
   }
+}
+
+/// Un grupo de la tabla o de la lista. Sin nombre = vista «Plano».
+typedef _Grupo = ({
+  String? nombre,
+  String? cuadrillaId,
+  double subtotal,
+  List<ProyeccionRenglon> renglones,
+});
+
+class _ProyeccionVacia extends StatelessWidget {
+  const _ProyeccionVacia();
+
+  @override
+  Widget build(BuildContext context) => const EmptyStateView(
+        icon: Icons.group_add_outlined,
+        title: 'No hay nadie en la proyección.',
+        hint: 'Con «Agregar» metes a gente del equipo o plazas ficticias: '
+            'puesto o apodo, sueldo y cuántas personas.',
+      );
 }
 
 String _rangoSemana(int lunesMillis) {
@@ -507,11 +739,47 @@ String _rangoSemana(int lunesMillis) {
 /// No se puede cerrar a propósito: el riesgo real de esta pantalla es que
 /// alguien confunda un escenario con la raya y pague con él.
 class _BannerModo extends ConsumerWidget {
+  const _BannerModo({this.compacto = false});
+
+  /// En la lista del teléfono: dice los colores de sus días, en menos palabras.
+  final bool compacto;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colores;
     final simulando = ref.watch(
         proyeccionEstadoProvider.select((e) => e.simularCompleta));
+    final sesion = ref.watch(sesionProyeccionProvider);
+
+    // El aviso de solo lectura manda sobre los demás: es la información que
+    // explica por qué la pantalla no responde a los toques, y llega antes que
+    // cualquier matiz sobre lo capturado.
+    if (sesion.soloLectura) {
+      return Container(
+        width: double.infinity,
+        color: c.neutralSoft,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            Icon(Icons.visibility_outlined, size: 17, color: c.textMuted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Solo lectura. Estás consultando «${sesion.nombre}» sin poder '
+                'cambiarla.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: c.text, fontWeight: FontWeight.w600),
+              ),
+            ),
+            TextButton(
+              onPressed: () =>
+                  ref.read(sesionProyeccionProvider.notifier).editarLaAbierta(),
+              child: const Text('Editar'),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Container(
       width: double.infinity,
@@ -527,8 +795,11 @@ class _BannerModo extends ConsumerWidget {
               simulando
                   ? 'Hipótesis: se ignora lo capturado y puedes mover toda la '
                       'semana. Nada de esto toca el pase de lista.'
-                  : 'Estás proyectando. Las celdas con color ya están '
-                      'capturadas; las punteadas son estimaciones tuyas.',
+                  : compacto
+                      ? 'Estás proyectando: en azul, tu estimado; en verde, lo '
+                          'ya capturado.'
+                      : 'Estás proyectando. Las celdas con color ya están '
+                          'capturadas; las punteadas son estimaciones tuyas.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: simulando ? c.warning : c.info,
                   fontWeight: FontWeight.w600),
@@ -551,8 +822,24 @@ class _BannerModo extends ConsumerWidget {
 /// derivado.
 class _CintaTotales extends StatefulWidget {
   const _CintaTotales(
-      {super.key, required this.resultado, required this.obraNombre});
+      {super.key,
+      required this.resultado,
+      required this.obraNombre,
+      required this.redondeada,
+      required this.plazas,
+      this.enLista});
   final ProyeccionResultado resultado;
+
+  /// Con valor, se pinta compacta para la lista del teléfono ([_TotalFijo]).
+  final ProyeccionVista? enLista;
+
+  /// El mismo resultado, visto con el redondeo del escenario.
+  final ProyeccionRedondeada redondeada;
+
+  /// Cuántas plazas hipotéticas hay y cuánto suman. Es la cifra que la cinta
+  /// tiene que confesar: un total que mezcla gente real con gente imaginaria y
+  /// se presenta como uno solo es un número que alguien lleva al banco.
+  final ({int cuantas, double monto}) plazas;
 
   /// Nombre de la obra que se está viendo, vacío si son todas.
   final String obraNombre;
@@ -585,6 +872,9 @@ class _CintaTotalesState extends State<_CintaTotales> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.enLista case final vista?) {
+      return _TotalFijo(vista: vista, delta: _delta);
+    }
     final c = context.colores;
     final resultado = widget.resultado;
     return Container(
@@ -603,9 +893,14 @@ class _CintaTotalesState extends State<_CintaTotales> {
               etiqueta: widget.obraNombre.isEmpty
                   ? 'Raya proyectada'
                   : 'Raya de ${widget.obraNombre}',
-              valor: Fmt.money(resultado.total),
+              valor: Fmt.money(widget.redondeada.total.mostrado),
               grande: true,
               delta: _delta,
+              // Con redondeo activo, el exacto viaja debajo: nunca se enseña
+              // una cifra redondeada sin decir de dónde salió.
+              original: widget.redondeada.total.redondeado
+                  ? widget.redondeada.total.exacto
+                  : null,
               detalle: '${Fmt.money(resultado.totalCapturado)} en firme + '
                   '${Fmt.money(resultado.totalProyectado)} estimado',
             ),
@@ -634,6 +929,49 @@ class _CintaTotalesState extends State<_CintaTotales> {
   }
 }
 
+/// Aviso de que parte del total no es gente contratada.
+class _AvisoPlazas extends StatelessWidget {
+  const _AvisoPlazas(
+      {required this.cuantas,
+      required this.monto,
+      required this.total,
+      this.todas = false});
+  final int cuantas;
+  final double monto;
+  final double total;
+
+  /// No hay nadie contratado: la resta daría cero y no dice nada.
+  final bool todas;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colores;
+    return Container(
+      width: double.infinity,
+      color: c.accentSoft,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          Icon(Icons.groups_2_outlined, size: 17, color: c.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              todas
+                  ? 'Todas son plazas sin contratar.'
+                  : 'Incluye ${cuantas == 1 ? '1 plaza' : '$cuantas plazas'} '
+              'todavía sin contratar por ${Fmt.money(monto)}. '
+              'Sin ${cuantas == 1 ? 'ella' : 'ellas'} la raya es de '
+              '${Fmt.money(total - monto)}.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: c.accent, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 String _sinCeros(double v) =>
     v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
@@ -645,6 +983,7 @@ class _Metrica extends StatelessWidget {
     this.grande = false,
     this.color,
     this.delta,
+    this.original,
   });
 
   final String etiqueta;
@@ -652,6 +991,9 @@ class _Metrica extends StatelessWidget {
   final String? detalle;
   final bool grande;
   final Color? color;
+
+  /// Cifra exacta, cuando [valor] viene redondeado. Se pinta en chiquito.
+  final double? original;
 
   /// Cuánto se movió el total con el último toque. Se muestra unos segundos.
   final double? delta;
@@ -703,6 +1045,12 @@ class _Metrica extends StatelessWidget {
             ],
           ],
         ),
+        if (original != null)
+          Text('antes ${Fmt.money(original!)}',
+              style: t.bodySmall?.copyWith(
+                  color: c.textMuted,
+                  fontSize: 10.5,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
         if (detalle != null)
           Text(detalle!,
               style: t.bodySmall?.copyWith(color: c.textMuted, fontSize: 11)),
@@ -797,6 +1145,39 @@ class _EncabezadoNombre extends StatelessWidget {
       );
 }
 
+/// A quién se le puede mover ese día: los destajistas no tienen días (prenderles
+/// celdas no cambiaría el cálculo) y lo capturado no se toca sin simular.
+({List<String> ids, Set<String> bloqueados}) _movibles(
+    WidgetRef ref, ProyeccionVista vista, int dia) {
+  final simulando = ref.read(proyeccionEstadoProvider).simularCompleta;
+  final ids = vista.resultado.renglones
+      .where((r) => r.colaborador.tipoPago == dom.TipoPago.dia)
+      .map((r) => r.colaborador.id)
+      .toList();
+  return (
+    ids: ids,
+    bloqueados: {
+      for (final id in ids)
+        if (!simulando && (vista.diasBloqueados[id]?.contains(dia) ?? false)) id,
+    },
+  );
+}
+
+void _alternarColumna(WidgetRef ref, ProyeccionVista vista, int dia) {
+  final m = _movibles(ref, vista, dia);
+  ref
+      .read(proyeccionEstadoProvider.notifier)
+      .alternarColumna(dia, m.ids, bloqueados: m.bloqueados);
+}
+
+/// Si tocar ese día lo apagaría: la misma regla de `alternarColumna`.
+bool _todosTienenDia(WidgetRef ref, ProyeccionVista vista, int dia) {
+  final m = _movibles(ref, vista, dia);
+  final estado = ref.read(proyeccionEstadoProvider);
+  final movibles = m.ids.where((id) => !m.bloqueados.contains(id));
+  return movibles.isNotEmpty && movibles.every((id) => estado.tieneDia(id, dia));
+}
+
 /// Encabezado de los siete días. Cada día es un botón: prende o apaga la
 /// columna completa para todos los que se puedan mover.
 class _EncabezadoDias extends ConsumerWidget {
@@ -819,7 +1200,7 @@ class _EncabezadoDias extends ConsumerWidget {
             SizedBox(
               width: anchos.dia,
               child: InkWell(
-                onTap: () => _alternarColumna(ref, d),
+                onTap: () => _alternarColumna(ref, vista, d),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -844,25 +1225,6 @@ class _EncabezadoDias extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  void _alternarColumna(WidgetRef ref, int dia) {
-    final estado = ref.read(proyeccionEstadoProvider);
-    // Los destajistas no tienen días: incluirlos aquí les prendería celdas que
-    // el cálculo ignora, y el encabezado diría que «no pasó nada».
-    final movibles = vista.resultado.renglones
-        .where((r) => r.colaborador.tipoPago == dom.TipoPago.dia)
-        .map((r) => r.colaborador.id)
-        .toList();
-    final bloqueados = {
-      for (final id in movibles)
-        if (!estado.simularCompleta &&
-            (vista.diasBloqueados[id]?.contains(dia) ?? false))
-          id,
-    };
-    ref
-        .read(proyeccionEstadoProvider.notifier)
-        .alternarColumna(dia, movibles, bloqueados: bloqueados);
   }
 
   Widget _celdaTitulo(String texto, double ancho, BuildContext context) =>
@@ -980,22 +1342,23 @@ class _SubtotalGrupo extends ConsumerWidget {
 /// El nombre es lo único que SIEMPRE se ve —no se va con el scroll horizontal—,
 /// así que de él cuelga todo lo de la persona: sus días, su $/día, sus ajustes y
 /// su salida de la proyección.
-class _CeldaNombre extends StatelessWidget {
+class _CeldaNombre extends ConsumerWidget {
   const _CeldaNombre({required this.renglon, required this.vista});
   final ProyeccionRenglon renglon;
   final ProyeccionVista vista;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colores;
     final t = Theme.of(context).textTheme;
-    final obra = vista.nombreObra[
-            vista.obraPorColaborador[renglon.colaborador.id] ?? ''] ??
-        '';
+    final id = renglon.colaborador.id;
+    final obraBase = ref.watch(proyeccionEstadoProvider.select(
+        (e) => e.obraBaseDe(id, vista.obraPorColaborador[id] ?? '')));
+    final obra = vista.nombreObra[obraBase] ?? '';
     // Quien llegó prestado a la obra que se está viendo: se dice de dónde es,
     // para que no parezca de la casa con menos días.
-    final visitante = vista.obraFiltro != null &&
-        vista.obraPorColaborador[renglon.colaborador.id] != vista.obraFiltro;
+    final visitante =
+        vista.obraFiltro != null && obraBase != vista.obraFiltro;
 
     return Container(
       decoration: BoxDecoration(
@@ -1013,13 +1376,38 @@ class _CeldaNombre extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(renglon.colaborador.nombre,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: c.textStrong,
-                            fontSize: 13.5)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(renglon.colaborador.nombre,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textStrong,
+                                  fontSize: 13.5)),
+                        ),
+                        // Una plaza se distingue SIEMPRE de una persona: el
+                        // renglón se ve igual y el dinero cuenta igual, pero
+                        // detrás no hay nadie contratado.
+                        if (esPlaza(renglon.colaborador.id)) ...[
+                          const SizedBox(width: 5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: c.accentSoft,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text('plaza',
+                                style: t.bodySmall?.copyWith(
+                                    color: c.accent,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700)),
+                          ),
+                        ],
+                      ],
+                    ),
                     Text(
                         visitante
                             ? 'prestado de $obra'
@@ -1102,11 +1490,12 @@ class _CeldaDatos extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(Fmt.money(renglon.total),
-                      style: t.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: c.textStrong,
-                          fontFeatures: const [FontFeature.tabularFigures()])),
+                  MontoConRedondeo(
+                    monto: vista.redondeada.raya(renglon),
+                    alineacion: CrossAxisAlignment.end,
+                    estilo: t.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600, color: c.textStrong),
+                  ),
                   if (renglon.ajustes != 0)
                     Text(
                         '${renglon.ajustes > 0 ? '+' : ''}${Fmt.money(renglon.ajustes)}',
@@ -1127,6 +1516,14 @@ class _CeldaDatos extends ConsumerWidget {
     );
   }
 }
+
+String _descripcionCelda(CeldaDia celda) => switch (celda.origen) {
+      OrigenCelda.real when celda.fraccion > 0 =>
+        'asistió (capturado, ${_sinCeros(celda.fraccion)})',
+      OrigenCelda.real => 'faltó (capturado)',
+      OrigenCelda.proyectada => 'se espera que asista',
+      OrigenCelda.vacia => 'no cuenta',
+    };
 
 /// Una celda de día.
 ///
@@ -1187,7 +1584,7 @@ class _Celda extends ConsumerWidget {
 
     return Semantics(
       button: !bloqueada,
-      label: '${_nombresDia[celda.indice]}: ${_descripcion(celda)}',
+      label: '${_nombresDia[celda.indice]}: ${_descripcionCelda(celda)}',
       child: InkWell(
         onTap: () => bloqueada
             ? _avisarBloqueada(context)
@@ -1230,14 +1627,6 @@ class _Celda extends ConsumerWidget {
     );
   }
 
-  String _descripcion(CeldaDia celda) => switch (celda.origen) {
-        OrigenCelda.real when celda.fraccion > 0 =>
-          'asistió (capturado, ${_sinCeros(celda.fraccion)})',
-        OrigenCelda.real => 'faltó (capturado)',
-        OrigenCelda.proyectada => 'se espera que asista',
-        OrigenCelda.vacia => 'no cuenta',
-      };
-
   void _avisarBloqueada(BuildContext context) => showAppSnack(
         context,
         'Ese día ya está en el pase de lista. Prende «Simular semana completa» '
@@ -1260,9 +1649,7 @@ class _CeldaPrestada extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colores;
     final obra = nombreObra.isEmpty ? 'otra obra' : nombreObra;
-    final iniciales = nombreObra.isEmpty
-        ? '?'
-        : nombreObra.substring(0, nombreObra.length < 2 ? 1 : 2).toUpperCase();
+    final iniciales = _iniciales(nombreObra);
 
     return Semantics(
       label: '${_nombresDia[celda.indice]}: ese día se va a $obra',
@@ -1290,6 +1677,22 @@ class _CeldaPrestada extends StatelessWidget {
   }
 }
 
+Future<void> _pedirDestajo(
+    BuildContext context, WidgetRef ref, ProyeccionRenglon renglon) async {
+  final monto = await pedirMonto(
+    context,
+    titulo: 'Destajo estimado de la semana',
+    ayuda: '${renglon.colaborador.nombre} · es el TOTAL de la semana, '
+        'no un extra sobre lo ya registrado.',
+    inicial: renglon.destajo,
+  );
+  if (monto != null) {
+    ref
+        .read(proyeccionEstadoProvider.notifier)
+        .setDestajo(renglon.colaborador.id, monto);
+  }
+}
+
 /// Campo de monto de un destajista.
 class _CampoDestajo extends ConsumerWidget {
   const _CampoDestajo({required this.renglon});
@@ -1301,20 +1704,7 @@ class _CampoDestajo extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
 
     return InkWell(
-      onTap: () async {
-        final monto = await pedirMonto(
-          context,
-          titulo: 'Destajo estimado de la semana',
-          ayuda: '${renglon.colaborador.nombre} · es el TOTAL de la semana, '
-              'no un extra sobre lo ya registrado.',
-          inicial: renglon.destajo,
-        );
-        if (monto != null) {
-          ref
-              .read(proyeccionEstadoProvider.notifier)
-              .setDestajo(renglon.colaborador.id, monto);
-        }
-      },
+      onTap: () => _pedirDestajo(context, ref, renglon),
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1381,18 +1771,24 @@ class _MenuRenglon extends ConsumerWidget {
                   'proyección. No cambia su sueldo en el catálogo.',
               inicial: renglon.salarioDia,
             );
-            if (monto != null) notifier.setSalario(renglon.colaborador.id, monto);
+            if (monto != null) {
+              final id = renglon.colaborador.id;
+              notifier.setSalario(id, monto,
+                  diasSemana:
+                      ref.read(proyeccionVistaProvider).diasPorColaborador[id]);
+            }
           case 'quitar':
             // Se guarda el escenario COMPLETO antes de quitar: deshacer tiene
             // que devolver también sus días, su salario y sus ajustes.
-            final antes = ref.read(proyeccionEstadoProvider);
+            final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
             notifier.quitar(renglon.colaborador.id);
             if (context.mounted) {
               showAppSnack(
                 context,
                 '${renglon.colaborador.nombre} salió de la proyección. '
                 'Sigue dado de alta en la app.',
-                onUndo: () => notifier.restaurar(antes),
+                onUndo: deshacer,
               );
             }
         }
@@ -1502,13 +1898,14 @@ class _LineaCuadrillaMonto extends ConsumerWidget {
               tooltip: 'Quitar el ajuste',
               onPressed: () {
                 final notifier = ref.read(proyeccionEstadoProvider.notifier);
-                final antes = ref.read(proyeccionEstadoProvider);
+                final deshacer =
+        ref.read(proyeccionEstadoProvider.notifier).puntoDeRegreso();
                 notifier.borrarAjuste(linea.ajuste.id);
                 showAppSnack(
                   context,
                   '${linea.ajuste.tipo.label} de '
                   '${Fmt.money(linea.ajuste.monto)} quitado.',
-                  onUndo: () => notifier.restaurar(antes),
+                  onUndo: deshacer,
                 );
               },
             ),
@@ -1540,8 +1937,12 @@ class _PieFijo extends StatelessWidget {
 }
 
 class _PieTotales extends StatelessWidget {
-  const _PieTotales({required this.resultado, required this.anchos});
+  const _PieTotales(
+      {required this.resultado,
+      required this.redondeada,
+      required this.anchos});
   final ProyeccionResultado resultado;
+  final ProyeccionRedondeada redondeada;
   final _Anchos anchos;
 
   @override
@@ -1563,7 +1964,7 @@ class _PieTotales extends StatelessWidget {
                   Text(
                       resultado.personasPorDia[d] == 0
                           ? '—'
-                          : _compacto(resultado.totalPorDia[d]),
+                          : _compacto(redondeada.costoDia(d).mostrado),
                       style: t.labelSmall?.copyWith(
                           fontSize: 10.5,
                           fontWeight: FontWeight.bold,
@@ -1590,7 +1991,7 @@ class _PieTotales extends StatelessWidget {
             width: anchos.subtotal,
             child: Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: Text(Fmt.money(resultado.total),
+              child: Text(Fmt.money(redondeada.total.mostrado),
                   textAlign: TextAlign.right,
                   style: t.titleSmall?.copyWith(
                       fontWeight: FontWeight.bold,
@@ -1615,6 +2016,16 @@ class _PieTotales extends StatelessWidget {
 // Barra de acciones
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// Con letra grande encoge en vez de partirse («Agreg-ar»).
+class _UnaLinea extends StatelessWidget {
+  const _UnaLinea(this.texto);
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+      fit: BoxFit.scaleDown, child: Text(texto, maxLines: 1));
+}
+
 class _BarraAcciones extends ConsumerWidget {
   const _BarraAcciones({required this.vista});
   final ProyeccionVista vista;
@@ -1634,31 +2045,38 @@ class _BarraAcciones extends ConsumerWidget {
             Expanded(
               child: TextButton.icon(
                 icon: const Icon(Icons.person_add_alt, size: 18),
-                label: const Text('Agregar'),
-                onPressed: vista.candidatos.isEmpty
+                label: const _UnaLinea('Agregar'),
+                // Ya no se apaga cuando no quedan candidatos: aunque el equipo
+                // entero esté adentro, siempre se pueden crear plazas nuevas.
+                onPressed: vista.soloLectura
                     ? null
-                    : () => _agregar(context, ref),
+                    : () => mostrarAgregarMasivo(context),
               ),
             ),
             Expanded(
               child: PopupMenuButton<RellenoSemana>(
                 tooltip: 'Rellenos rápidos',
+                enabled: !vista.soloLectura,
                 onSelected: (r) => _rellenar(ref, r),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
                       value: RellenoSemana.lunesASabado,
                       child: Text('Completa lunes a sábado')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.segunSuContrato,
                       child: Text('Según los días de cada quien')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.sinSabado, child: Text('Sin sábado')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.conDomingo,
                       child: Text('Con domingo')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.limpiar,
                       child: Text('Limpiar lo proyectado')),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                      onTap: () => _elegirDiaCompleto(context, ref, vista),
+                      child: const Text('Un día para todos…')),
                 ],
                 child: const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
@@ -1667,7 +2085,7 @@ class _BarraAcciones extends ConsumerWidget {
                     children: [
                       Icon(Icons.auto_fix_high, size: 18),
                       SizedBox(width: 6),
-                      Text('Rellenos'),
+                      Flexible(child: _UnaLinea('Rellenos')),
                     ],
                   ),
                 ),
@@ -1676,7 +2094,7 @@ class _BarraAcciones extends ConsumerWidget {
             Expanded(
               child: TextButton.icon(
                 icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                label: const Text('PDF'),
+                label: const _UnaLinea('PDF'),
                 onPressed: vista.resultado.renglones.isEmpty
                     ? null
                     : () => exportarProyeccionPdf(context, ref, vista),
@@ -1703,54 +2121,4 @@ class _BarraAcciones extends ConsumerWidget {
         );
   }
 
-  Future<void> _agregar(BuildContext context, WidgetRef ref) async {
-    final lunes = ref.read(semanaProyeccionProvider);
-    final hoy = indiceDiaSemana(lunes, Semana.inicioDia(DateTime.now()));
-
-    // Los días/semana salen de `colaborador_sueldo` desde el esquema v10; sin
-    // fila, el default de la tabla (6).
-    final sueldos = ref.read(sueldosPorColaboradorProvider).asData?.value ??
-        const <String, db.ColaboradorSueldoRow>{};
-    int diasSemanaDe(String id) => sueldos[id]?.diasSemana ?? 6;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.6,
-        builder: (_, scroll) => ListView.builder(
-          controller: scroll,
-          itemCount: vista.candidatos.length + 1,
-          itemBuilder: (_, i) {
-            if (i == 0) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Text('Agregar a la proyección',
-                    style: Theme.of(ctx).textTheme.titleMedium),
-              );
-            }
-            final c = vista.candidatos[i - 1];
-            return ListTile(
-              title: Text(c.nombre),
-              subtitle: Text(c.tipoPago == 'DESTAJO'
-                  ? 'A destajo'
-                  : '${diasSemanaDe(c.id)} días por semana'),
-              trailing: const Icon(Icons.add),
-              onTap: () {
-                ref.read(proyeccionEstadoProvider.notifier).agregar(
-                      c.id,
-                      diasSemana: diasSemanaDe(c.id),
-                      // Quien entra a media semana arranca de hoy, no del lunes.
-                      desdeDia: hoy ?? 0,
-                    );
-                Navigator.pop(ctx);
-              },
-            );
-          },
-        ),
-      ),
-    );
-  }
 }

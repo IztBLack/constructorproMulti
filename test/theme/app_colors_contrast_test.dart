@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:constructorpro/core/theme/app_colors.dart';
 import 'package:constructorpro/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Guardia de contraste de la paleta.
@@ -109,6 +110,34 @@ void main() {
           minimo: _aaNoTextual);
     });
   });
+
+  for (final tema in {'claro': AppTheme.light, 'oscuro': AppTheme.dark}.entries) {
+    testWidgets('un filtro activado se lee (tema ${tema.key})', (t) async {
+      await t.pumpWidget(MaterialApp(
+        theme: tema.value,
+        home: Scaffold(
+          body: Column(children: [
+            for (final activo in [true, false])
+              FilterChip(
+                  label: Text('filtro $activo'),
+                  selected: activo,
+                  onSelected: (_) {}),
+          ]),
+        ),
+      ));
+      await t.pumpAndSettle();
+      for (final activo in [true, false]) {
+        final texto = t
+            .renderObject<RenderParagraph>(find.text('filtro $activo'))
+            .text
+            .style!
+            .color!;
+        final chip = tema.value.chipTheme;
+        expect(_contraste(texto, activo ? chip.selectedColor! : chip.backgroundColor!),
+            greaterThanOrEqualTo(_aa));
+      }
+    });
+  }
 
   group('ColorScheme derivado', () {
     for (final (nombre, tema) in [
