@@ -4,9 +4,7 @@ import { getObra } from '@/lib/data/obras';
 import { getNombreEmpresa } from '@/lib/data/empresa';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { construirSubcontratoHtml } from '@/lib/subcontratos/documento-subcontrato-html';
-import { DocumentShell } from '@/components/pdf/document-shell';
-import { DocumentActions } from '@/components/pdf/document-actions';
-import { PreviewFrame } from '@/components/pdf/preview-frame';
+import { VistaDocumento } from '@/components/pdf/vista-documento';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,9 +22,10 @@ export default async function SubcontratoPdfPage({ params }: { params: Promise<{
   const html = construirSubcontratoHtml({ contrato, obra, nombreEmpresa: nombreEmpresa ?? 'ConstructorPro', pdf });
 
   return (
-    <DocumentShell>
-      <DocumentActions volverHref={`/admin/subcontratos/${id}`} descargarHref={`/admin/subcontratos/${id}/pdf/descargar`} />
-      <PreviewFrame html={html} />
-    </DocumentShell>
+    <VistaDocumento
+      html={html}
+      volverHref={`/admin/subcontratos/${id}`}
+      descargarHref={`/admin/subcontratos/${id}/pdf/descargar`}
+    />
   );
 }

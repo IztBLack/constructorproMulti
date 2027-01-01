@@ -394,7 +394,8 @@ export default function PaseLista() {
   async function marcar(obraId: string, colaboradorId: string, valor: number) {
     if (dia === null || !datos) return;
     const k = claveFraccion(obraId, colaboradorId);
-    const previo = fracciones[k] ?? 0;
+    // `undefined` = sin marcar. Con `?? 0`, tocar «Falta» no guardaba nada.
+    const previo: number | undefined = fracciones[k];
     if (previo === valor) return;
 
     setFracciones((p) => ({ ...p, [k]: valor }));
@@ -414,7 +415,12 @@ export default function PaseLista() {
       setErrorGuardar(false);
     } catch {
       // No quedó guardada en ningún lado: se deshace lo pintado.
-      setFracciones((p) => ({ ...p, [k]: previo }));
+      setFracciones((p) => {
+        const sin = { ...p };
+        if (previo === undefined) delete sin[k];
+        else sin[k] = previo;
+        return sin;
+      });
       void refrescarPendientes();
       setErrorGuardar(true);
       return;
@@ -578,7 +584,7 @@ export default function PaseLista() {
 
       {obras.map((obra) => {
         const sinMarcar = obra.colaboradores.filter(
-          (c) => (fracciones[claveFraccion(obra.id, c.id)] ?? 0) === 0,
+          (c) => fracciones[claveFraccion(obra.id, c.id)] === undefined,
         ).length;
         const totalObra = obra.colaboradores.reduce(
           (acc, c) => acc + (fracciones[claveFraccion(obra.id, c.id)] ?? 0),
@@ -744,7 +750,7 @@ export default function PaseLista() {
                     <ul className="space-y-2">
                       {grupo.miembros.map((c) => {
                         const k = claveFraccion(obra.id, c.id);
-                        const actual = fracciones[k] ?? 0;
+                        const actual: number | undefined = fracciones[k];
                         const fallo = conError.has(k);
                         return (
                           <li

@@ -3,8 +3,10 @@
 import { Ayuda } from '@/components/guia/ayuda';
 import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useRol, useRutaVisible } from '@/components/modulos/modulos-context';
+import { Menu, type OpcionMenu } from '@/components/ui';
+import { puedeVerSueldos } from '@/lib/auth/sueldos';
 import { puedeVerUtilidad } from '@/lib/auth/utilidad';
 
 interface ObraTabsProps {
@@ -66,10 +68,34 @@ export default function ObraTabs({ obraId }: ObraTabsProps) {
   const visible = useRutaVisible();
   // "Utilidad" además es solo de admin y contador (D1). La página lo vuelve a
   // comprobar en el servidor; esto solo evita ofrecer una pestaña vacía.
-  const verUtilidad = puedeVerUtilidad(useRol());
+  const rol = useRol();
+  const verUtilidad = puedeVerUtilidad(rol);
   const tabs = tabsFor(obraId).filter(
     (t) => visible(t.href) && (verUtilidad || !t.href.endsWith('/utilidad')),
   );
+
+  // Los PDF de la obra, a la mano desde cualquier pestaña: antes cada uno vivía
+  // en la suya y había que saber en cuál. La nómina respeta la semana que se
+  // está viendo en Asistencia o Nómina.
+  const inicio = useSearchParams().get('inicio');
+  const pdfs: OpcionMenu[] = [];
+  if (puedeVerSueldos(rol) && visible(`${base}/nomina/pdf`)) {
+    pdfs.push({
+      titulo: 'Nómina de la semana',
+      detalle: inicio ? 'La semana que estás viendo' : 'La semana actual',
+      href: `${base}/nomina/pdf${inicio ? `?inicio=${encodeURIComponent(inicio)}` : ''}`,
+    });
+  }
+  if (visible(`${base}/pdf`)) {
+    pdfs.push(
+      { titulo: 'Flujo de caja', detalle: 'Interno: entradas y salidas', href: `${base}/pdf` },
+      {
+        titulo: 'Estado de cuenta',
+        detalle: 'Para el cliente: solo sus pagos',
+        href: `${base}/estado-cuenta-cliente`,
+      },
+    );
+  }
 
   const enLinea = useSyncExternalStore(
     suscribirRed,
@@ -86,6 +112,7 @@ export default function ObraTabs({ obraId }: ObraTabsProps) {
 
   return (
     <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
       {enLinea ? (
         <Link
           href="/admin/obras"
@@ -94,8 +121,12 @@ export default function ObraTabs({ obraId }: ObraTabsProps) {
           ← Obras
         </Link>
       ) : (
-        <span className="inline-flex items-center text-sm text-neutral-300">← Obras</span>
+        <span className="inline-flex items-center text-sm text-neutral-500">← Obras</span>
       )}
+        {pdfs.length > 0 && (
+          <Menu etiqueta="Crear un PDF" opciones={pdfs} disabled={!enLinea} />
+        )}
+      </div>
 
       <nav aria-label="Navegación de obra" data-guia="obra-pestanas" className="flex flex-wrap gap-1 border-b border-neutral-200">
         {tabs.map((tab) => {

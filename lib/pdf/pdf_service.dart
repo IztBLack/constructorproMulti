@@ -10,6 +10,7 @@ import '../core/pdf/textos_finales.dart';
 import '../data/repositories_lista_material.dart';
 import '../data/repositories_nota_obra.dart';
 import '../domain/listas/listas_calculo.dart';
+import '../domain/asistencia/fracciones.dart';
 import '../domain/logic/dinero.dart';
 import '../domain/logic/notas_obra_calculo.dart';
 import '../domain/logic/flujo_calculator.dart';
@@ -34,6 +35,14 @@ class PdfService {
   static const _grisFondo = PdfColor.fromInt(0xFFFAFAFA); // relleno tenue
   static const _verde = PdfColor.fromInt(0xFF16A34A);
   static const _rojo = PdfColor.fromInt(0xFFDC2626);
+  // Estados de un día en la hoja de proyección: los pares claros de la app.
+  static const _verdeTexto = PdfColor.fromInt(0xFF166534);
+  static const _verdeFondo = PdfColor.fromInt(0xFFDCFCE7);
+  static const _azulTexto = PdfColor.fromInt(0xFF1D4ED8);
+  static const _rojoTexto = PdfColor.fromInt(0xFF991B1B);
+  static const _rojoFondo = PdfColor.fromInt(0xFFFEE2E2);
+  static const _ambarTexto = PdfColor.fromInt(0xFF92400E);
+  static const _ambarFondo = PdfColor.fromInt(0xFFFEF3C7);
 
   static PdfColor _hex(String hex) {
     var h = hex.replaceAll('#', '').trim();
@@ -42,6 +51,15 @@ class PdfService {
   }
 
   static String _u(String s, PdfConfig c) => c.mayusculas ? s.toUpperCase() : s;
+
+  /// Los renglones de una tabla con la opción de mayúsculas aplicada: sin esto
+  /// solo cambiaban los títulos y los nombres se quedaban como estaban.
+  static List<List<dynamic>> _filas(
+          Iterable<List<dynamic>> filas, PdfConfig c) =>
+      [
+        for (final f in filas)
+          [for (final x in f) x is String ? _u(x, c) : x],
+      ];
 
   // ---------------- Encabezado / tema / pie ----------------
   /// Encabezado estilo web (`.doc-header`): a la izquierda el "kicker" (tipo de
@@ -97,7 +115,7 @@ class PdfService {
               if (subtitulo.isNotEmpty)
                 pw.Padding(
                   padding: const pw.EdgeInsets.only(left: 16),
-                  child: pw.Text(subtitulo,
+                  child: pw.Text(_u(subtitulo, cfg),
                       textAlign: pw.TextAlign.right,
                       style: const pw.TextStyle(fontSize: 10, color: _gris700)),
                 ),
@@ -157,21 +175,9 @@ class PdfService {
   /// escenario acabaría circulando como si fuera la nómina buena. Es el único
   /// documento del proyecto que no respeta esa preferencia, y es a propósito.
   ///
-  /// El difuminado se consigue apilando la MISMA palabra varias veces con
-  /// desplazamientos de pocos puntos y opacidad muy baja: el paquete `pdf` no
-  /// tiene desenfoque gaussiano —no existe tal filtro en el modelo de dibujo de
-  /// PDF sin incrustar un grupo de transparencia—, y superponer copias corridas
-  /// produce el mismo halo suave con un costo de render trivial.
+  /// Va MUY tenue: cruza la tabla y antes tapaba las cifras. Quien de verdad
+  /// avisa es la franja del cuerpo, que tampoco se puede quitar.
   static pw.PageTheme _pageThemeProyeccion(PdfConfig cfg) {
-    // Nueve capas: ocho alrededor formando el halo y una al centro, más opaca,
-    // que sostiene la lectura de la palabra.
-    const desplazamientos = <(double, double, double)>[
-      (-6, -6, 0.020), (0, -7, 0.022), (6, -6, 0.020),
-      (-7, 0, 0.022), (7, 0, 0.022),
-      (-6, 6, 0.020), (0, 7, 0.022), (6, 6, 0.020),
-      (0, 0, 0.055),
-    ];
-
     return pw.PageTheme(
       pageFormat: PdfPageFormat.letter,
       margin: cfg.modoCompacto
@@ -183,29 +189,119 @@ class PdfService {
           child: pw.Transform.rotate(
             // ~35° hacia arriba: la diagonal clásica de un sello de borrador.
             angle: 0.61,
-            child: pw.Stack(
-              alignment: pw.Alignment.center,
-              children: [
-                for (final (dx, dy, opacidad) in desplazamientos)
-                  pw.Transform.translate(
-                    offset: PdfPoint(dx, dy),
-                    child: pw.Opacity(
-                      opacity: opacidad,
-                      child: pw.Text(
-                        'PROYECCIÓN',
-                        style: pw.TextStyle(
-                          fontSize: 78,
-                          fontWeight: pw.FontWeight.bold,
-                          color: _slate,
-                          letterSpacing: 3,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+            child: pw.Opacity(
+              opacity: 0.05,
+              child: pw.Text(
+                'PROYECCIÓN',
+                style: pw.TextStyle(
+                  fontSize: 78,
+                  fontWeight: pw.FontWeight.bold,
+                  color: _slate,
+                  letterSpacing: 3,
+                ),
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Un día de la proyección, con los colores de la pantalla. También se
+  /// distinguen en blanco y negro: lo capturado va relleno, lo estimado solo
+  /// con contorno y la falta con su F.
+  static pw.Widget _diaProyeccion(CeldaDia celda) {
+    final real = celda.origen == OrigenCelda.real;
+    final estimado = celda.origen == OrigenCelda.proyectada;
+    if (!celda.prestado && !real && !estimado) return pw.SizedBox(height: 14);
+    final falta = real && celda.fraccion <= 0;
+    final (texto, tinta, fondo) = celda.prestado
+        ? ('P', _ambarTexto, _ambarFondo)
+        : falta
+            ? ('F', _rojoTexto, _rojoFondo)
+            : (
+                simboloFraccion(celda.fraccion),
+                real ? _verdeTexto : _azulTexto,
+                real ? _verdeFondo : null,
+              );
+    return _cuadroDia(texto, tinta, fondo);
+  }
+
+  static pw.Widget _cuadroDia(String texto, PdfColor tinta, PdfColor? fondo) =>
+      pw.Container(
+        width: 18,
+        height: 14,
+        alignment: pw.Alignment.center,
+        decoration: pw.BoxDecoration(
+          color: fondo,
+          borderRadius: pw.BorderRadius.circular(3),
+          border: fondo == null ? pw.Border.all(color: tinta, width: 0.8) : null,
+        ),
+        child: pw.Text(texto,
+            style: pw.TextStyle(
+                fontSize: 7.5, color: tinta, fontWeight: pw.FontWeight.bold)),
+      );
+
+  /// El total con lo que ya es seguro y lo que es estimación, como arriba en la
+  /// pantalla.
+  static pw.Widget _resumenProyeccion(
+      ProyeccionResultado r, ProyeccionRedondeada vista) {
+    final firme = r.totalCapturado > 0 ? r.totalCapturado : 0.0;
+    final estimado = r.totalProyectado > 0 ? r.totalProyectado : 0.0;
+    final suma = firme + estimado;
+    final partes = suma == 0 ? 0 : (firme / suma * 1000).round();
+    pw.Widget cifra(double monto, String que, PdfColor color) => pw.Text(
+        '${Fmt.money(monto)} $que',
+        style: pw.TextStyle(
+            fontSize: 9, color: color, fontWeight: pw.FontWeight.bold));
+    return pw.Container(
+      width: double.infinity,
+      margin: const pw.EdgeInsets.only(bottom: 14),
+      padding: const pw.EdgeInsets.all(12),
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: _gris200),
+        borderRadius: pw.BorderRadius.circular(6),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text('Total proyectado',
+              style: const pw.TextStyle(fontSize: 9, color: _gris700)),
+          pw.Text(Fmt.money(vista.total.mostrado),
+              style: pw.TextStyle(
+                  fontSize: 20, fontWeight: pw.FontWeight.bold, color: _slate)),
+          if (vista.total.redondeado)
+            pw.Text('Sin redondear: ${Fmt.money(vista.total.exacto)}',
+                style: const pw.TextStyle(fontSize: 8, color: _gris500)),
+          pw.SizedBox(height: 7),
+          if (suma > 0) ...[
+            pw.Row(children: [
+              if (partes > 0)
+                pw.Expanded(
+                    flex: partes,
+                    child: pw.Container(height: 5, color: _verdeTexto)),
+              if (partes > 0 && partes < 1000) pw.SizedBox(width: 2),
+              if (partes < 1000)
+                pw.Expanded(
+                    flex: 1000 - partes,
+                    child: pw.Container(height: 5, color: _azulTexto)),
+            ]),
+            pw.SizedBox(height: 5),
+          ],
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              cifra(r.totalCapturado, 'ya capturado', _verdeTexto),
+              cifra(r.totalProyectado, 'estimado', _azulTexto),
+            ],
+          ),
+          pw.SizedBox(height: 3),
+          pw.Text(
+              '${r.personas} ${r.personas == 1 ? 'persona' : 'personas'} · '
+              '${_sinDecimalesInutiles(r.diasHombre)} '
+              '${r.diasHombre == 1 ? 'día' : 'días'}',
+              style: const pw.TextStyle(fontSize: 8, color: _gris700)),
+        ],
       ),
     );
   }
@@ -245,6 +341,7 @@ class PdfService {
       );
 
   static pw.Widget _firmas(PdfConfig cfg) {
+    if (!cfg.mostrarFirmas) return pw.SizedBox();
     final firma = cfg.firmaBytes;
     return pw.Padding(
       padding: const pw.EdgeInsets.only(top: 40),
@@ -346,7 +443,7 @@ class PdfService {
           cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           cellAlignments: {4: pw.Alignment.centerRight},
           headers: ['Trabajador', 'Puesto', 'Tipo', 'Detalle', 'Total'],
-          data: summary.items.map((it) {
+          data: _filas(summary.items.map((it) {
             final esDia = it.colaborador.tipoPago == dom.TipoPago.dia;
             return [
               it.colaborador.nombre,
@@ -357,7 +454,7 @@ class PdfService {
                   : Fmt.money(it.totalDestajos),
               Fmt.money(it.totalPagar),
             ];
-          }).toList(),
+          }).toList(), config),
         ),
         pw.SizedBox(height: 10),
         _totalLinea('Subtotal por día', summary.totalDia),
@@ -414,16 +511,19 @@ class PdfService {
           margin: const pw.EdgeInsets.only(bottom: 12),
           padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: pw.BoxDecoration(
-            color: _grisFondo,
-            border: pw.Border.all(color: _gris200),
+            color: _ambarFondo,
+            borderRadius: pw.BorderRadius.circular(4),
           ),
           child: pw.Text(
             'Documento de planeación: cifras ESTIMADAS sobre la asistencia que '
             'se espera. No es la nómina pagada ni un comprobante.',
             style: pw.TextStyle(
-                fontSize: 8.5, color: _gris700, fontWeight: pw.FontWeight.bold),
+                fontSize: 8.5,
+                color: _ambarTexto,
+                fontWeight: pw.FontWeight.bold),
           ),
         ),
+        _resumenProyeccion(resultado, vista),
 
         pw.TableHelper.fromTextArray(
           border: null,
@@ -436,6 +536,8 @@ class PdfService {
           cellPadding:
               const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3.5),
           cellAlignments: {
+            0: pw.Alignment.centerLeft,
+            1: pw.Alignment.centerLeft,
             for (var i = 2; i < 9; i++) i: pw.Alignment.center,
             9: pw.Alignment.centerRight,
             10: pw.Alignment.centerRight,
@@ -449,7 +551,7 @@ class PdfService {
             'Ajustes',
             'Total',
           ],
-          data: resultado.renglones.map((r) {
+          data: _filas(resultado.renglones.map((r) {
             // La daga marca a las plazas: un renglón que cuenta dinero de
             // alguien que todavía no existe tiene que distinguirse en el papel,
             // no solo en la pantalla.
@@ -460,24 +562,15 @@ class PdfService {
               // base del PDF no tiene Unicode y una raya larga (U+2013/2014)
               // sale como un hueco en blanco, no como un guion.
               r.esDestajista ? '-' : Fmt.money(vista.salarioDia(r).mostrado),
-              // Se distingue lo capturado de lo estimado también aquí: X es un
-              // día que ya ocurrió, · es una expectativa.
               for (final celda in r.celdas)
-                if (r.esDestajista)
-                  ''
-                else if (celda.origen == OrigenCelda.real)
-                  (celda.fraccion > 0 ? 'X' : 'F')
-                else if (celda.origen == OrigenCelda.proyectada)
-                  '·'
-                else
-                  '',
+                if (r.esDestajista) '' else _diaProyeccion(celda),
               r.esDestajista
                   ? 'destajo'
                   : _sinDecimalesInutiles(r.diasTotales),
               r.ajustes == 0 ? '' : Fmt.money(r.ajustes),
               Fmt.money(vista.raya(r).mostrado),
             ];
-          }).toList(),
+          }).toList(), config),
         ),
 
         // Ajustes de cuadrilla que no se repartieron: son parte del total y sin
@@ -509,10 +602,31 @@ class PdfService {
         pw.SizedBox(height: 6),
         pw.Padding(
           padding: const pw.EdgeInsets.only(top: 4),
-          child: pw.Text(
-              'X = capturado   ·   · = estimado   ·   F = falta capturada'
-              '${_hayPlazas(resultado) ? "   ·   + = plaza sin contratar" : ""}',
-              style: const pw.TextStyle(fontSize: 7.5, color: _gris400)),
+          child: pw.Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: pw.WrapCrossAlignment.center,
+            children: [
+              for (final (cuadro, que) in [
+                (_cuadroDia('1', _verdeTexto, _verdeFondo), 'capturado'),
+                (_cuadroDia('1', _azulTexto, null), 'estimado'),
+                (_cuadroDia('F', _rojoTexto, _rojoFondo), 'falta capturada'),
+                if (resultado.renglones
+                    .any((r) => r.celdas.any((c) => c.prestado)))
+                  (_cuadroDia('P', _ambarTexto, _ambarFondo),
+                      'prestado a otra obra'),
+              ])
+                pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
+                  cuadro,
+                  pw.SizedBox(width: 4),
+                  pw.Text(que,
+                      style: const pw.TextStyle(fontSize: 7.5, color: _gris700)),
+                ]),
+              if (_hayPlazas(resultado))
+                pw.Text('+ = plaza sin contratar',
+                    style: const pw.TextStyle(fontSize: 7.5, color: _gris700)),
+            ],
+          ),
         ),
         if (vista.activo)
           pw.Padding(
@@ -528,8 +642,6 @@ class PdfService {
         if (resultado.totalAjustes != 0)
           _totalLinea('Ajustes', resultado.totalAjustes,
               color: resultado.totalAjustes < 0 ? _rojo : _verde),
-        _totalLinea('Ya capturado (en firme)', resultado.totalCapturado),
-        _totalLinea('Estimado', resultado.totalProyectado),
         // Lo que NO es gente contratada se declara antes del total, no en una
         // nota al pie: es la resta que alguien va a querer hacer al leerlo.
         if (_hayPlazas(resultado))
@@ -537,12 +649,6 @@ class PdfService {
               color: _gris500),
         _totalLinea('TOTAL PROYECTADO', vista.total.mostrado,
             bold: true, color: color),
-        if (vista.total.redondeado)
-          pw.Padding(
-            padding: const pw.EdgeInsets.only(top: 2),
-            child: pw.Text('Sin redondear: ${Fmt.money(vista.total.exacto)}',
-                style: const pw.TextStyle(fontSize: 7.5, color: _gris400)),
-          ),
       ],
     ));
     return doc.save();
@@ -616,7 +722,7 @@ class PdfService {
               'Clave', 'Descripción', 'Unidad', 'Cant.', 'P.U.', 'Importe',
               if (tieneAvance) 'Aportado', if (tieneAvance) '%',
             ],
-            data: pts.map((p) {
+            data: _filas(pts.map((p) {
               final importe = importePartida(p.cantidad, p.precioUnitario);
               final aportado = aportadoPorPartida[p.id] ?? 0;
               final pct = importe > 0 ? aportado / importe * 100 : 0;
@@ -631,7 +737,7 @@ class PdfService {
                 if (tieneAvance) Fmt.money(aportado),
                 if (tieneAvance) '${pct.toStringAsFixed(0)}%',
               ];
-            }).toList(),
+            }).toList(), config),
           ));
           // Subtotal de la seccion, igual que en la web. Si no suma nada -una
           // relacion de materiales sin precios- no se imprime: un "$0.00" ahi
@@ -734,7 +840,7 @@ class PdfService {
               1: const pw.FlexColumnWidth(4),
               2: const pw.FlexColumnWidth(2),
             },
-            data: nota.renglones.map((r) {
+            data: _filas(nota.renglones.map((r) {
               final tipo = tipoRenglonDeCadena(r.tipo);
               final calc = RenglonCalc(
                 tipo: tipo,
@@ -764,7 +870,7 @@ class PdfService {
                     ? ''
                     : '${negativo ? '-' : ''}${Fmt.money(montoEfectivo(calc))}',
               ];
-            }).toList(),
+            }).toList(), config),
           ));
         }
 
@@ -903,7 +1009,7 @@ class PdfService {
       if (r.nota.isNotEmpty) _u(r.nota, config),
       // Lo que el plano no dio no se supone: se dice.
       if (esPieza && r.largo == null) 'Falta el largo',
-    ].where((x) => x.isNotEmpty).join(' · ');
+    ].where((x) => x.isNotEmpty).map((x) => _u(x, config)).join(' · ');
   }
 
   /// La lista de material con su checklist, para imprimir y palomear en obra
@@ -1075,13 +1181,13 @@ class PdfService {
           cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           cellAlignments: {5: pw.Alignment.centerRight},
           headers: ['Fecha', 'Tipo', 'Categoría', 'Concepto', 'Método', 'Monto'],
-          data: movimientos
+          data: _filas(movimientos
               .map((m) => [
                     Fmt.date(m.fecha), m.tipo, m.categoria.replaceAll('_', ' '),
                     m.concepto, m.metodoPago,
                     '${m.tipo == 'ENTRADA' ? '+' : '-'}${Fmt.money(m.monto)}',
                   ])
-              .toList(),
+              .toList(), config),
         ),
         pw.SizedBox(height: 10),
         _totalLinea('Total entradas', resumen.totalEntradas, color: _verde),
@@ -1151,7 +1257,7 @@ class PdfService {
           cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           cellAlignments: {2: pw.Alignment.centerRight},
           headers: ['Fecha', 'Concepto', 'Monto'],
-          data: pagos.isEmpty
+          data: _filas(pagos.isEmpty
               ? [
                   ['—', 'Aún no hay pagos registrados.', '']
                 ]
@@ -1163,7 +1269,7 @@ class PdfService {
                         // aquí no existen salidas.
                         Fmt.money(p.monto),
                       ])
-                  .toList(),
+                  .toList(), config),
         ),
         pw.SizedBox(height: 10),
         _totalLinea('Total del contrato', costoTotal),
@@ -1224,14 +1330,14 @@ class PdfService {
             cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             cellAlignments: {3: pw.Alignment.centerRight},
             headers: ['Trabajador', 'Puesto', 'Tipo', 'Total'],
-            data: d.summary.items
+            data: _filas(d.summary.items
                 .map((it) => [
                       it.colaborador.nombre,
                       it.puestoNombre,
                       it.colaborador.tipoPago == dom.TipoPago.dia ? 'Día' : 'Destajo',
                       Fmt.money(it.totalPagar),
                     ])
-                .toList(),
+                .toList(), config),
           ));
           w.add(_totalLinea('Subtotal ${d.obra}', d.summary.totalNomina));
         }
@@ -1267,14 +1373,14 @@ class PdfService {
           cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           cellAlignments: {2: pw.Alignment.centerRight, 3: pw.Alignment.centerRight, 4: pw.Alignment.centerRight},
           headers: ['Proyecto', 'Cliente', 'Subtotal', 'IVA', 'Total'],
-          data: datos
+          data: _filas(datos
               .map((d) => [
                     d.proyecto, d.cliente,
                     Fmt.money(d.totales.subtotal),
                     Fmt.money(d.totales.iva),
                     Fmt.money(d.totales.total),
                   ])
-              .toList(),
+              .toList(), config),
         ),
         pw.SizedBox(height: 10),
         _totalLinea('GRAN TOTAL', granTotal, bold: true, color: color),
@@ -1319,7 +1425,7 @@ class PdfService {
             cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             cellAlignments: {1: pw.Alignment.centerRight},
             headers: ['Trabajador', 'Días trabajados'],
-            data: d.filas.map((f) => [f.trabajador, f.dias.toStringAsFixed(2)]).toList(),
+            data: _filas(d.filas.map((f) => [f.trabajador, f.dias.toStringAsFixed(2)]).toList(), config),
           ));
         }
         return w;
@@ -1352,14 +1458,14 @@ class PdfService {
           cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           cellAlignments: {1: pw.Alignment.centerRight, 2: pw.Alignment.centerRight, 3: pw.Alignment.centerRight},
           headers: ['Obra', 'Ingresos', 'Egresos', 'Saldo'],
-          data: porObra
+          data: _filas(porObra
               .map((r) => [
                     r.obra,
                     Fmt.money(r.resumen.totalEntradas),
                     Fmt.money(r.resumen.totalSalidas),
                     Fmt.money(r.resumen.saldo),
                   ])
-              .toList(),
+              .toList(), config),
         ),
         pw.SizedBox(height: 10),
         _totalLinea('Total ingresos', global.totalEntradas, color: _verde),

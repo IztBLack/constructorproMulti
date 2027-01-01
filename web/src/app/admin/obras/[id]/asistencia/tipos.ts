@@ -8,6 +8,7 @@
 
 export {
   OPCIONES,
+  SIN_MARCAR,
   etiquetaFraccion,
   llevaPaseDeLista,
   formatoJornadas,

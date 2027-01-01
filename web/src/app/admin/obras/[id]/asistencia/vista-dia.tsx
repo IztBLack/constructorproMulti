@@ -46,7 +46,10 @@ export default function VistaDia({
   }
 
   const sinMarcar = delDia.filter(
-    (c) => (fracciones[cellKey(c.id, diaSeleccionadoMs)] ?? 0) === 0,
+    (c) => fracciones[cellKey(c.id, diaSeleccionadoMs)] === undefined,
+  ).length;
+  const sinCompletar = delDia.filter(
+    (c) => fracciones[cellKey(c.id, diaSeleccionadoMs)] !== 1,
   ).length;
 
   function marcarTodos() {
@@ -118,7 +121,7 @@ export default function VistaDia({
               variant="secondary"
               size="sm"
               onClick={() => setConfirmandoTodos(true)}
-              disabled={sinMarcar === 0}
+              disabled={sinCompletar === 0}
             >
               Todos ✓
             </Button>
@@ -138,7 +141,7 @@ export default function VistaDia({
       <ul className="space-y-2">
         {delDia.map((c) => {
           const key = cellKey(c.id, diaSeleccionadoMs);
-          const actual = fracciones[key] ?? 0;
+          const actual: number | undefined = fracciones[key];
           const pendiente = pendientes.has(key);
           const fallo = conError.has(key);
           return (

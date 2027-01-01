@@ -140,7 +140,8 @@ export default function VistaAsistencia({
    */
   async function onMarcar(colaboradorId: string, ms: number, valor: number) {
     const key = cellKey(colaboradorId, ms);
-    const previo = fracciones[key] ?? 0;
+    // `undefined` = sin marcar. Con `?? 0`, elegir «Falta» no guardaba nada.
+    const previo: number | undefined = fracciones[key];
     if (valor === previo) return; // sin cambios
 
     setFracciones((p) => ({ ...p, [key]: valor }));
@@ -160,7 +161,12 @@ export default function VistaAsistencia({
       setErrorGuardar(false);
     } catch {
       // No quedó guardada en ningún lado: se deshace lo pintado.
-      setFracciones((p) => ({ ...p, [key]: previo }));
+      setFracciones((p) => {
+        const sin = { ...p };
+        if (previo === undefined) delete sin[key];
+        else sin[key] = previo;
+        return sin;
+      });
       void refrescarPendientes();
       setErrorGuardar(true);
       return;
@@ -254,7 +260,7 @@ export default function VistaAsistencia({
 
       <div className={claseSemana}>
         <p className="mb-2 text-xs text-neutral-400">
-          Toca una celda para cambiar: · sin registro → ½ medio → ¾ → 1 completa
+          Toca una celda para cambiar: – sin marcar · falta ½ medio ¾ tres cuartos 1 completo
         </p>
         <CuadriculaAsistencia
           colaboradores={colaboradores}

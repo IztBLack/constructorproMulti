@@ -11,6 +11,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { bloquearSiApagado } from '@/lib/data/modulos';
 import { getEmpresaUsuario, getNombreEmpresa } from '@/lib/data/empresa';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
+import { formatCurrency } from '@/lib/data/format';
 import { navegarSemana } from '@/lib/data/nomina';
 import {
   calcularProyeccion,
@@ -25,6 +26,7 @@ import { vistaRedondeada } from '@/lib/data/redondeo';
 import { cargarDatosProyeccion } from '@/lib/data/proyeccion-nomina-server';
 import { puedeVerSueldos } from '@/lib/auth/sueldos';
 import { construirProyeccionDocumentoHtml } from '@/lib/nomina/documento-proyeccion-html';
+import { conOpcionesDeUrl } from '@/lib/pdf/opciones';
 import { renderHtmlToPdf, pdfResponse } from '@/lib/pdf/render-html-to-pdf';
 import { createClient } from '@/lib/supabase/server';
 import { partesTz } from '@/lib/data/tz';
@@ -103,12 +105,6 @@ export async function POST(request: NextRequest) {
   });
 
   const [empresa, config] = await Promise.all([getNombreEmpresa(), getEmpresaConfig()]);
-  const moneda = new Intl.NumberFormat('es-MX', {
-    style: 'currency',
-    currency: 'MXN',
-    maximumFractionDigits: 0,
-  });
-
   const html = construirProyeccionDocumentoHtml({
     empresa,
     // El papel imprime lo MISMO que la pantalla, y dice con qué regla. Un PDF
@@ -119,9 +115,14 @@ export async function POST(request: NextRequest) {
     resultado,
     nombreObra: datos.nombreObra,
     pdf: config.pdf,
-    moneda: (v) => moneda.format(v),
+    // Con centavos, como la pantalla: antes se cortaban y el papel no cuadraba.
+    moneda: formatCurrency,
   });
 
-  const bytes = await renderHtmlToPdf(html);
+  const { searchParams } = request.nextUrl;
+  // La vista previa enseña el MISMO documento que se va a imprimir.
+  if (searchParams.get('formato') === 'html') return NextResponse.json({ html });
+
+  const bytes = await renderHtmlToPdf(conOpcionesDeUrl(html, searchParams));
   return pdfResponse(bytes, 'proyeccion-nomina.pdf', false);
 }

@@ -16,7 +16,6 @@ import 'campo_a_nombre_de.dart';
 import 'nota_obra_detail_screen.dart';
 import '../common/esqueleto.dart';
 import '../common/hoja_formulario.dart';
-import '../common/app_snackbar.dart';
 
 /// Listado de NOTAS DE OBRA: las cuentas de los tratos de palabra con socios
 /// que no están en el sistema. Gemela de `/admin/obras/[id]/notas` en la web.
@@ -143,19 +142,10 @@ class _NotasObraScreenState extends ConsumerState<NotasObraScreen> {
     // después, o nunca. Lo que se captura es el trato, no la ficha del socio.
     if (!ok) return;
 
-    final empresaId = ref.read(empresaIdProvider);
-    if (empresaId == null) {
-      // Antes se salía sin decir nada: tocabas «Crear» y no pasaba nada.
-      if (context.mounted) {
-        showAppSnack(
-          context,
-          'Inicia sesión con tu empresa para crear notas.',
-          tone: SnackTone.danger,
-        );
-      }
-      return;
-    }
-
+    // Sin cuenta se guarda en el teléfono, como todo lo demás: la empresa se
+    // sella al vincular (`sellarEmpresaId`). Antes se pedía la sesión hasta el
+    // final y se perdía lo escrito.
+    final empresaId = ref.read(empresaIdProvider) ?? '';
     final cuantas =
         ref.read(notasDeObraProvider(obraId)).asData?.value.length ?? 0;
     final id = await ref

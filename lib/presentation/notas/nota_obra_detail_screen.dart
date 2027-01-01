@@ -339,8 +339,9 @@ class _Editor extends ConsumerWidget {
     }
 
     if (actual == null) {
-      final empresaId = ref.read(empresaIdProvider);
-      if (empresaId == null) return;
+      // Vacío sin cuenta: se sella al vincular. Con `return` el renglón se
+      // perdía sin avisar.
+      final empresaId = ref.read(empresaIdProvider) ?? '';
       await _repo(ref).agregarRenglon(
         notaId: nota.nota.id,
         empresaId: empresaId,
@@ -371,21 +372,18 @@ class _Editor extends ConsumerWidget {
   }
 
   Future<void> _exportarPdf(BuildContext context, WidgetRef ref) async {
-    final config = await ref.read(pdfConfigEfectivaProvider.future);
-    final bytes = await PdfService.notaObra(
-      nota: nota,
-      obraNombre: obraNombre,
-      config: config,
-      textosEmpresa: ref.read(textosPdfProvider),
-    );
-    if (!context.mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-          bytes: bytes,
-          titulo: 'Nota',
-          filename: 'nota.pdf',
-        ),
+    final textos = ref.read(textosPdfProvider);
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Nota',
+      subtitulo: obraNombre,
+      filename: 'nota.pdf',
+      generar: (config) => PdfService.notaObra(
+        nota: nota,
+        obraNombre: obraNombre,
+        config: config,
+        textosEmpresa: textos,
       ),
     );
   }
@@ -502,7 +500,7 @@ class _FilaRenglon extends StatelessWidget {
       dense: true,
       leading: ReorderableDragStartListener(
         index: indice,
-        child: Icon(Icons.drag_handle, color: cs.outline),
+        child: Icon(Icons.drag_handle, color: cs.onSurfaceVariant),
       ),
       title: Text(
         renglon.etiqueta,

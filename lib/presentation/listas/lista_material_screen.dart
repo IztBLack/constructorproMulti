@@ -145,21 +145,20 @@ class _ListaMaterialScreenState extends ConsumerState<ListaMaterialScreen> {
   }
 
   Future<void> _pdf(ListaConRenglones l, {required bool conMarcas}) async {
-    final config = await ref.read(pdfConfigEfectivaProvider.future);
-    final bytes = await PdfService.listaMaterial(
-      lista: l,
-      obraNombre: widget.obraNombre,
-      conMarcas: conMarcas,
-      config: config,
-    );
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => PdfPreviewScreen(
-        bytes: bytes,
-        titulo: 'Lista de material',
-        filename: 'lista-material.pdf',
+    final obra = widget.obraNombre;
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Lista de material',
+      subtitulo: obra,
+      filename: 'lista-material.pdf',
+      generar: (config) => PdfService.listaMaterial(
+        lista: l,
+        obraNombre: obra,
+        conMarcas: conMarcas,
+        config: config,
       ),
-    ));
+    );
   }
 
   Future<void> _borrar(ListaMaterialRow l) async {

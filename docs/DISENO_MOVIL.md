@@ -65,6 +65,8 @@ Usa estos antes de armar algo a mano. Si falta uno, se crea aquí, no dentro de 
 | `SelectorFraccion` | Asistencia: `· ½ ¾ 1` con nombre accesible (mismo catálogo que la web). |
 | `showAppSnack` | Avisos; con "Deshacer" de **8 s** cuando la acción es reversible. |
 | `HojaFormulario` / `mostrarHojaFormulario` | **Todo formulario de captura** (2 o más campos): hoja desde abajo que se acomoda al teclado, título + contexto (la obra), campos y botón ancho que dice lo que hace («Guardar salida»). Bloquea el botón mientras guarda. `textoQuitar` pone el borrar al pie, en rojo. |
+| `abrirVistaPdf` (`lib/presentation/pdf_preview_screen.dart`) | **Todo PDF se abre aquí**: primero se ve la hoja y las opciones (compacto, mayúsculas, firmas, marca de agua) la cambian al momento. Nunca un diálogo de preguntas antes de enseñar el documento. |
+| `elegirDocumentoPdf` (`lib/presentation/pdf_opciones.dart`) | Menú «Crear un PDF» cuando una pantalla ofrece varios documentos; cada fila dice para quién es. |
 | `leerNumero` / `numeroParaEditar` (`lib/domain/numeros.dart`) | Leer montos tecleados («1,500», «$1,500.50») y mostrarlos para editar («3500», no «3500.0»). Nunca `double.tryParse` sobre lo que escribe el usuario. |
 
 ## 4. Anatomía de pantalla

@@ -36,6 +36,8 @@ interface Props {
   onAbrir: (resumen: ProyeccionResumen, soloLectura: boolean) => void;
   /// Avisa que la fila abierta cambió de nombre o dejó de existir.
   onSesion: (id: string | null, nombre: string | null) => void;
+  /// Avisa que lo que hay en pantalla ya quedó guardado.
+  onGuardado: () => void;
   onCerrar: () => void;
 }
 
@@ -127,7 +129,10 @@ export function ProyeccionesGuardadas(props: Props) {
         totalSnapshot: totalActual,
         personasSnapshot: personasActuales,
       });
-      if (r.id) props.onSesion(r.id, nombre);
+      if (r.id) {
+        props.onSesion(r.id, nombre);
+        props.onGuardado();
+      }
       return r.error;
     });
     if (ok) setGuardarComo(null);
@@ -151,7 +156,7 @@ export function ProyeccionesGuardadas(props: Props) {
 
         {/* ── Guardar lo que hay en pantalla ─────────────────────────────── */}
         {puedeEditar && (
-          <div className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+          <div className="rounded-lg border border-neutral-200 p-3">
             <p className="text-sm font-medium">Lo que tienes en pantalla</p>
             <p className="mt-0.5 text-xs text-neutral-500">
               {personasActuales} {personasActuales === 1 ? 'persona' : 'personas'} ·{' '}
@@ -189,7 +194,7 @@ export function ProyeccionesGuardadas(props: Props) {
             para poder volver a ella.
           </p>
         ) : (
-          <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
+          <ul className="divide-y divide-neutral-200">
             {filas.map((f) => {
               const abierta = f.id === sesionId;
               const legible = seEntiende(f);
@@ -200,7 +205,7 @@ export function ProyeccionesGuardadas(props: Props) {
                       <p className="truncate text-sm font-medium">
                         {f.nombre || 'Sin nombre'}
                         {abierta && (
-                          <span className="ml-2 rounded bg-neutral-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white dark:bg-neutral-100 dark:text-neutral-900">
+                          <span className="ml-2 rounded bg-neutral-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
                             abierta
                           </span>
                         )}
@@ -225,7 +230,7 @@ export function ProyeccionesGuardadas(props: Props) {
                         type="button"
                         disabled={!legible}
                         onClick={() => props.onAbrir(f, true)}
-                        className={`rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700 ${FOCO} ${APAGADO}`}
+                        className={`rounded border border-neutral-300 px-2 py-1 text-xs ${FOCO} ${APAGADO}`}
                       >
                         Ver
                       </button>
@@ -234,7 +239,7 @@ export function ProyeccionesGuardadas(props: Props) {
                           type="button"
                           disabled={!legible}
                           onClick={() => props.onAbrir(f, false)}
-                          className={`rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700 ${FOCO} ${APAGADO}`}
+                          className={`rounded border border-neutral-300 px-2 py-1 text-xs ${FOCO} ${APAGADO}`}
                         >
                           Editar
                         </button>
@@ -245,7 +250,7 @@ export function ProyeccionesGuardadas(props: Props) {
                             type="button"
                             disabled={ocupado}
                             onClick={() => setRenombrando({ id: f.id, nombre: f.nombre })}
-                            className={`rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700 ${FOCO} ${APAGADO}`}
+                            className={`rounded border border-neutral-300 px-2 py-1 text-xs ${FOCO} ${APAGADO}`}
                           >
                             Renombrar
                           </button>
@@ -261,7 +266,7 @@ export function ProyeccionesGuardadas(props: Props) {
                                 return r.error;
                               })
                             }
-                            className={`rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700 ${FOCO} ${APAGADO}`}
+                            className={`rounded border border-neutral-300 px-2 py-1 text-xs ${FOCO} ${APAGADO}`}
                           >
                             Duplicar
                           </button>
@@ -269,7 +274,7 @@ export function ProyeccionesGuardadas(props: Props) {
                             type="button"
                             disabled={ocupado}
                             onClick={() => setConfirmarBorrado(f)}
-                            className={`rounded border border-red-300 px-2 py-1 text-xs text-red-700 dark:border-red-900 ${FOCO} ${APAGADO}`}
+                            className={`rounded border border-red-300 px-2 py-1 text-xs text-red-700 ${FOCO} ${APAGADO}`}
                           >
                             Eliminar
                           </button>
@@ -311,7 +316,7 @@ export function ProyeccionesGuardadas(props: Props) {
               autoFocus
               value={guardarComo}
               onChange={(e) => setGuardarComo(e.target.value)}
-              className={`mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+              className={`mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm ${FOCO}`}
             />
           </label>
         </Modal>
@@ -362,7 +367,7 @@ export function ProyeccionesGuardadas(props: Props) {
               onChange={(e) =>
                 setRenombrando({ ...renombrando, nombre: e.target.value })
               }
-              className={`mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+              className={`mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm ${FOCO}`}
             />
           </label>
         </Modal>

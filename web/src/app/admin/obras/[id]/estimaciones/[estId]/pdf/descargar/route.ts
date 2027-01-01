@@ -6,6 +6,7 @@ import { getNombreEmpresa } from '@/lib/data/empresa';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { createClient } from '@/lib/supabase/server';
 import { construirEstimacionHtml } from '@/lib/estimaciones/documento-estimacion-html';
+import { conOpcionesDeUrl } from '@/lib/pdf/opciones';
 import { renderHtmlToPdf, pdfResponse } from '@/lib/pdf/render-html-to-pdf';
 
 export const dynamic = 'force-dynamic';
@@ -52,7 +53,7 @@ export async function GET(
   });
 
   try {
-    const bytes = await renderHtmlToPdf(html);
+    const bytes = await renderHtmlToPdf(conOpcionesDeUrl(html, request.nextUrl.searchParams));
     const inline = request.nextUrl.searchParams.get('disp') === 'inline';
     const nombre = obra.nombre.replace(/[^a-zA-Z0-9]+/g, '-').slice(0, 40);
     return pdfResponse(bytes, `estimacion-${vista.estimacion.folio}_${nombre}.pdf`, inline);

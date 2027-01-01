@@ -4,9 +4,7 @@ import { getListaMaterial } from '@/lib/data/listas';
 import { getNombreEmpresa } from '@/lib/data/empresa';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { construirListaHtml } from '@/lib/listas/documento-lista-html';
-import { DocumentShell } from '@/components/pdf/document-shell';
-import { DocumentActions } from '@/components/pdf/document-actions';
-import { PreviewFrame } from '@/components/pdf/preview-frame';
+import { VistaDocumento } from '@/components/pdf/vista-documento';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,12 +40,10 @@ export default async function ListaPdfPage({
   });
 
   return (
-    <DocumentShell>
-      <DocumentActions
-        volverHref={`/admin/obras/${id}/listas/${listaId}`}
-        descargarHref={`/admin/obras/${id}/listas/${listaId}/pdf/descargar${conMarcas ? '' : '?marcas=0'}`}
-      />
-      <PreviewFrame html={html} />
-    </DocumentShell>
+    <VistaDocumento
+      html={html}
+      volverHref={`/admin/obras/${id}/listas/${listaId}`}
+      descargarHref={`/admin/obras/${id}/listas/${listaId}/pdf/descargar${conMarcas ? '' : '?marcas=0'}`}
+    />
   );
 }

@@ -138,6 +138,7 @@ class _ObraPaseLista extends ConsumerWidget {
     if (dia.isEmpty) return const SizedBox.shrink();
     final frac = {for (final a in asistencias) a.colaboradorId: a.fraccion};
     final syncDe = {for (final a in asistencias) a.colaboradorId: a.syncStatus};
+    final sinMarcar = dia.where((c) => !frac.containsKey(c.id)).length;
     // El registro completo de cada quien, para que "marcar a todos" pueda
     // deshacerse dejando a cada persona exactamente como estaba.
     final previos = {for (final a in asistencias) a.colaboradorId: a};
@@ -234,7 +235,7 @@ class _ObraPaseLista extends ConsumerWidget {
             colaboradorId: c.id,
             nombre: c.nombre,
             diaMillis: diaMillis,
-            fraccionInicial: frac[c.id] ?? 0.0,
+            fraccionInicial: frac[c.id],
             syncStatus: syncDe[c.id],
             // Con el módulo apagado el grupo "sin cuadrilla" NO significa que
             // no la tengan: solo no se enseña. Ausente = la etiqueta que ya
@@ -267,7 +268,9 @@ class _ObraPaseLista extends ConsumerWidget {
     return ExpansionTile(
       initiallyExpanded: true,
       title: Text(obraNombre, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text('${dia.length} trabajador(es)'),
+      subtitle: Text(sinMarcar == 0
+          ? '${dia.length} trabajador(es) · todos marcados'
+          : '${dia.length} trabajador(es) · $sinMarcar sin marcar'),
       children: children,
     );
   }
@@ -337,21 +340,27 @@ class _ObraPaseLista extends ConsumerWidget {
       tone: omitidos.isEmpty ? SnackTone.success : SnackTone.warning,
       duracion: const Duration(seconds: 8),
       // Deshacer deja a cada quien como estaba: su fracción y su etiqueta de
-      // cuadrilla. A quien no tenía registro se le deja en "Falta" (0), que es
-      // como se veía antes de marcar.
+      // cuadrilla. A quien no tenía registro se le quita la marca: dejarlo en 0
+      // sería apuntarle una falta que nadie puso.
       onUndo: cambiados.isEmpty
           ? null
           : () async {
               for (final c in cambiados) {
                 final antes = previos[c.id];
+                if (antes == null) {
+                  await repo.quitarMarca(
+                    obraId: obraId,
+                    colaboradorId: c.id,
+                    fecha: diaMillis,
+                  );
+                  continue;
+                }
                 await repo.setFraccion(
                   obraId: obraId,
                   colaboradorId: c.id,
                   fecha: diaMillis,
-                  fraccion: antes?.fraccion ?? 0.0,
-                  cuadrillaId: antes == null
-                      ? Value(cuadrillaId)
-                      : Value(antes.cuadrillaId),
+                  fraccion: antes.fraccion,
+                  cuadrillaId: Value(antes.cuadrillaId),
                 );
               }
             },
@@ -450,7 +459,8 @@ class _PaseListaRow extends ConsumerStatefulWidget {
   final String colaboradorId;
   final String nombre;
   final int diaMillis;
-  final double fraccionInicial;
+  /// Null = todavía nadie lo marca, que no es lo mismo que una falta.
+  final double? fraccionInicial;
   final Value<String?> cuadrilla;
 
   /// `sync_status` de la asistencia de hoy (null si todavía no hay registro).
@@ -461,7 +471,7 @@ class _PaseListaRow extends ConsumerStatefulWidget {
 }
 
 class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
-  late double _fraccion = widget.fraccionInicial;
+  late double? _fraccion = widget.fraccionInicial;
   _SaveState _save = _SaveState.idle;
 
   /// La fila conserva su estado entre reconstrucciones (va con `key`), así que
@@ -652,7 +662,7 @@ class _PaseListaRowState extends ConsumerState<_PaseListaRow> {
             obraDestinoId: destino,
             colaboradorId: widget.colaboradorId,
             fechaHoy: widget.diaMillis,
-            fraccionHoy: _fraccion == 0.0 ? 1.0 : _fraccion,
+            fraccionHoy: (_fraccion ?? 0) == 0 ? 1.0 : _fraccion!,
             cuadrillaDestinoId: cuadrillaElegida?.id,
           );
       final extra = cuadrillaElegida != null
@@ -995,8 +1005,9 @@ class _HojaAgregarPersonaState extends ConsumerState<_HojaAgregarPersona> {
 
   Future<void> _crear() async {
     final nombre = _nuevo.text.trim();
-    final empresaId = ref.read(empresaIdProvider);
-    if (nombre.isEmpty || empresaId == null) return;
+    // Vacío sin cuenta: se sella al vincular.
+    final empresaId = ref.read(empresaIdProvider) ?? '';
+    if (nombre.isEmpty) return;
 
     setState(() => _ocupado = true);
     await ref.read(colaboradorRepositoryProvider).crearPorNombre(

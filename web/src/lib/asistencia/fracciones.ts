@@ -12,6 +12,10 @@ export const OPCIONES: { valor: number; simbolo: string; etiqueta: string }[] = 
   { valor: 1, simbolo: '1', etiqueta: 'Completo' },
 ];
 
+/** Un día que nadie ha marcado. No es una falta (`·`), que sí es un registro.
+ *  Espejo de `simboloSinMarcar` en el móvil. */
+export const SIN_MARCAR = '–';
+
 export function etiquetaFraccion(f: number): string {
   if (f === 1) return '1';
   if (f === 0.75) return '¾';
@@ -25,5 +29,7 @@ export const llevaPaseDeLista = (tipoPago: string) => tipoPago === 'DIA';
 
 /** Formatea un total de jornadas sin decimales inútiles: 3 en vez de 3.00. */
 export function formatoJornadas(total: number): string {
-  return total.toFixed(2).replace(/\.00$/, '').replace(/0$/, '');
+  // `Number` quita solo los ceros decimales. Recortar el texto a mano se llevaba
+  // también el de las decenas: 10 jornadas salían como «1».
+  return String(Number(total.toFixed(2)));
 }

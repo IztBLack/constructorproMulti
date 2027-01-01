@@ -4,9 +4,7 @@ import { getOrden, listProveedores } from '@/lib/data/compras';
 import { getNombreEmpresa } from '@/lib/data/empresa';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { construirOrdenCompraHtml } from '@/lib/compras/documento-orden-compra-html';
-import { DocumentShell } from '@/components/pdf/document-shell';
-import { DocumentActions } from '@/components/pdf/document-actions';
-import { PreviewFrame } from '@/components/pdf/preview-frame';
+import { VistaDocumento } from '@/components/pdf/vista-documento';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,12 +28,10 @@ export default async function OrdenPdfPage({ params }: { params: Promise<{ id: s
   });
 
   return (
-    <DocumentShell>
-      <DocumentActions
-        volverHref={`/admin/compras/ordenes/${id}`}
-        descargarHref={`/admin/compras/ordenes/${id}/pdf/descargar`}
-      />
-      <PreviewFrame html={html} />
-    </DocumentShell>
+    <VistaDocumento
+      html={html}
+      volverHref={`/admin/compras/ordenes/${id}`}
+      descargarHref={`/admin/compras/ordenes/${id}/pdf/descargar`}
+    />
   );
 }

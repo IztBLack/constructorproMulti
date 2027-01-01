@@ -200,7 +200,7 @@ class _SueldoEditorState extends State<SueldoEditor> {
                   Text(
                     diario == null ? '—' : Fmt.money(diario),
                     style: t.titleMedium?.copyWith(
-                        color: diario == null ? c.textFaint : c.textStrong,
+                        color: diario == null ? c.textMuted : c.textStrong,
                         fontWeight: FontWeight.w600,
                         fontFeatures: const [FontFeature.tabularFigures()]),
                   ),

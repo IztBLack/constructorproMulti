@@ -15,6 +15,10 @@ class PdfConfig {
   final String watermark;
   final bool mayusculas;
   final bool modoCompacto;
+
+  /// Si el documento lleva sus renglones para firmar. Se decide en cada
+  /// documento, no en los ajustes: no se guarda.
+  final bool mostrarFirmas;
   final String firmaIzquierda;
   final String firmaDerecha;
   final String? logoPath;
@@ -28,6 +32,7 @@ class PdfConfig {
     this.watermark = '',
     this.mayusculas = false,
     this.modoCompacto = false,
+    this.mostrarFirmas = true,
     this.firmaIzquierda = 'Autorizado por Obra',
     this.firmaDerecha = 'Aceptado por Cliente',
     this.logoPath,
@@ -38,6 +43,7 @@ class PdfConfig {
     String? watermark,
     bool? mayusculas,
     bool? modoCompacto,
+    bool? mostrarFirmas,
   }) =>
       PdfConfig(
         empresaNombre: empresaNombre,
@@ -47,6 +53,7 @@ class PdfConfig {
         watermark: watermark ?? this.watermark,
         mayusculas: mayusculas ?? this.mayusculas,
         modoCompacto: modoCompacto ?? this.modoCompacto,
+        mostrarFirmas: mostrarFirmas ?? this.mostrarFirmas,
         firmaIzquierda: firmaIzquierda,
         firmaDerecha: firmaDerecha,
         logoPath: logoPath,

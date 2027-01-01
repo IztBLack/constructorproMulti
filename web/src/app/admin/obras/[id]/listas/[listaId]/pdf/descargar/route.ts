@@ -7,6 +7,7 @@ import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { createClient } from '@/lib/supabase/server';
 import { construirListaHtml } from '@/lib/listas/documento-lista-html';
 import { folioCorto } from '@/lib/pdf/documento-base';
+import { conOpcionesDeUrl } from '@/lib/pdf/opciones';
 import { renderHtmlToPdf, pdfResponse } from '@/lib/pdf/render-html-to-pdf';
 
 export const dynamic = 'force-dynamic';
@@ -57,7 +58,7 @@ export async function GET(
   });
 
   try {
-    const bytes = await renderHtmlToPdf(html);
+    const bytes = await renderHtmlToPdf(conOpcionesDeUrl(html, request.nextUrl.searchParams));
     const inline = request.nextUrl.searchParams.get('disp') === 'inline';
     return pdfResponse(bytes, `lista-material_${folioCorto(lista.id)}.pdf`, inline);
   } catch (e) {

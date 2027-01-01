@@ -108,7 +108,7 @@ export function ModalRedondeo(props: Props) {
                   className={`min-h-9 rounded-lg border px-3 text-sm tabular-nums ${FOCO} ${APAGADO} ${
                     config.paso === p
                       ? 'border-neutral-900 bg-neutral-900 text-white'
-                      : 'border-neutral-300 dark:border-neutral-700'
+                      : 'border-neutral-300'
                   }`}
                 >
                   ${p}
@@ -131,7 +131,7 @@ export function ModalRedondeo(props: Props) {
                   className={`min-h-9 rounded-lg border px-3 text-sm ${FOCO} ${APAGADO} ${
                     config.modo === m
                       ? 'border-neutral-900 bg-neutral-900 text-white'
-                      : 'border-neutral-300 dark:border-neutral-700'
+                      : 'border-neutral-300'
                   }`}
                 >
                   {ETIQUETA_MODO[m]}
@@ -169,7 +169,7 @@ export function ModalRedondeo(props: Props) {
         </fieldset>
 
         {/* ── Qué le hace al total ─────────────────────────────────────── */}
-        <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
             Con esto, el total de la semana
           </p>

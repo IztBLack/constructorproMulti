@@ -1,9 +1,9 @@
 'use client';
 
 import { Ayuda } from '@/components/guia/ayuda';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, Modal } from '@/components/ui';
+import { Badge, Button, Input, Menu, Modal } from '@/components/ui';
 import { formatCurrency } from '@/lib/data/format';
 import {
   ETIQUETA_AJUSTE,
@@ -26,9 +26,9 @@ import {
 } from '@/lib/data/proyeccion-nomina';
 import type { Asistencia, Colaborador, Destajo, Puesto } from '@/lib/data/types';
 import { medianocheMx, partesTz, sumarDiasCalendario } from '@/lib/data/tz';
-import { abrirProyeccion } from './actions';
+import { abrirProyeccion, guardarProyeccion, listarProyecciones } from './actions';
 import { ProyeccionesGuardadas } from './proyecciones-guardadas';
-import type { ProyeccionResumen } from '@/lib/data/proyeccion-guardada';
+import { nombrePropuesto, type ProyeccionResumen } from '@/lib/data/proyeccion-guardada';
 import { FOCO } from './estilos';
 import { serializarEscenario } from '@/lib/data/proyeccion-contrato';
 import { ModalRedondeo } from './modal-redondeo';
@@ -37,6 +37,7 @@ import { fueRedondeado, resumenCorto, vistaRedondeada } from '@/lib/data/redonde
 import { FichaPersona } from './ficha-persona';
 import { GestorParticipantes } from './gestor-participantes';
 import { ModalAjuste } from './modal-ajuste';
+import { VistaPdfProyeccion, pedirDocumento } from './vista-pdf';
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -91,6 +92,7 @@ export function TablaProyeccion(props: Props) {
   const [confirmarVaciar, setConfirmarVaciar] = useState(false);
   const [generandoPdf, setGenerandoPdf] = useState(false);
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
+  const [vistaPdf, setVistaPdf] = useState<{ html: string; escenario: string } | null>(null);
   const [ajusteAbierto, setAjusteAbierto] = useState<{
     destino: DestinoAjuste;
     destinoId: string;
@@ -134,6 +136,10 @@ export function TablaProyeccion(props: Props) {
   const soloLectura = sesion?.soloLectura ?? false;
 
   const [estado, setEstadoCrudo] = useState<ProyeccionEstado>(estadoInicial);
+  /// Lo último que NO se perdería: la siembra, o lo que se abrió o se guardó.
+  const [aSalvo, setASalvo] = useState<ProyeccionEstado>(estadoInicial);
+  const [guardando, setGuardando] = useState(false);
+  const [nombreNuevo, setNombreNuevo] = useState<string | null>(null);
 
   /// **EL CANDADO DE SOLO LECTURA VIVE AQUÍ**, no en cada botón.
   ///
@@ -163,8 +169,8 @@ export function TablaProyeccion(props: Props) {
   /// tirarlo. Comparar el estado completo es suficiente y no necesita banderas
   /// que alguien olvide poner al agregar una mutación nueva.
   const tocado = useMemo(
-    () => JSON.stringify(estado) !== JSON.stringify(estadoInicial),
-    [estado, estadoInicial],
+    () => JSON.stringify(estado) !== JSON.stringify(aSalvo),
+    [estado, aSalvo],
   );
 
   const participantesVisibles = useMemo(
@@ -468,6 +474,7 @@ export function TablaProyeccion(props: Props) {
       return;
     }
     setEstadoCrudo(r.proyeccion.estado);
+    setASalvo(r.proyeccion.estado);
     setObraFiltro(r.proyeccion.obraFiltro);
     setSesion({
       id: r.proyeccion.id,
@@ -511,6 +518,7 @@ export function TablaProyeccion(props: Props) {
     // `setEstadoCrudo`: empezar de nuevo SALE de la proyección abierta, así que
     // el candado no aplica — no se está editando la guardada, se está soltando.
     setEstadoCrudo(estadoInicial);
+    setASalvo(estadoInicial);
     setSesion(null);
     setConfirmarReinicio(false);
   }
@@ -523,7 +531,9 @@ export function TablaProyeccion(props: Props) {
 
   /// Empieza sin nadie y SUELTA la guardada, para que «Guardar» no la reemplace.
   function empezarVacia() {
-    setEstadoCrudo({ ...sinNadie(estadoInicial), redondeo: estado.redondeo });
+    const vacia = { ...sinNadie(estadoInicial), redondeo: estado.redondeo };
+    setEstadoCrudo(vacia);
+    setASalvo(vacia);
     setSesion(null);
     setConfirmarVaciar(false);
   }
@@ -542,40 +552,58 @@ export function TablaProyeccion(props: Props) {
     else router.push(`/admin/proyeccion?semana=${ms}`);
   }
 
-  /// Pide el PDF al servidor mandándole el escenario. El servidor RECALCULA:
-  /// no se le mandan cifras ya sumadas.
-  async function exportarPdf() {
-    setGenerandoPdf(true);
+  /// Guarda sobre la proyección abierta o, si no hay, con el nombre que se dio.
+  async function guardar(nombre: string, id?: string) {
+    setGuardando(true);
+    setErrorSesion(null);
+    const guardado = estado;
     try {
-      const res = await fetch('/admin/proyeccion/pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // Se manda SERIALIZADO, con el mismo formato que la columna guardada:
-        // asi el servidor lo lee con `deserializarEscenario`, que ya esta
-        // probado, en vez de con un segundo lector escrito a mano —que fue
-        // justo como el PDF se quedo sin plazas ni redondeo.
-        body: JSON.stringify({
-          estado: serializarEscenario(estado),
-          obraFiltro: obraFiltro || null,
-        }),
+      const r = await guardarProyeccion({
+        id,
+        nombre,
+        estado: guardado,
+        obraFiltro,
+        totalSnapshot: resultado.total,
+        personasSnapshot: guardado.participantes.length,
       });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({ error: 'No se pudo generar el PDF.' }));
-        setErrorPdf(j.error ?? 'No se pudo generar el PDF.');
+      if (r.error || !r.id) {
+        setErrorSesion(r.error ?? 'No se pudo guardar.');
         return;
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'proyeccion-nomina.pdf';
-      a.click();
-      URL.revokeObjectURL(url);
+      setSesion({ id: r.id, nombre, soloLectura: false });
+      setASalvo(guardado);
     } catch {
-      setErrorPdf('No se pudo generar el PDF.');
+      setErrorSesion('No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.');
     } finally {
-      setGenerandoPdf(false);
+      setNombreNuevo(null);
+      setGuardando(false);
     }
+  }
+
+  async function alPulsarGuardar() {
+    if (sesion) return guardar(sesion.nombre, sesion.id);
+    setGuardando(true);
+    // Solo sirve para no proponer un nombre repetido: si falla, se propone igual.
+    const r = await listarProyecciones().catch(() => null);
+    setNombreNuevo(nombrePropuesto(estado.lunesMs, (r?.filas ?? []).map((f) => f.nombre)));
+    setGuardando(false);
+  }
+
+  /// Enseña la hoja antes de bajarla. El escenario va SERIALIZADO, con el mismo
+  /// formato que la columna guardada: el servidor lo lee con
+  /// `deserializarEscenario` y RECALCULA.
+  async function verPdf() {
+    setGenerandoPdf(true);
+    setErrorPdf(null);
+    const escenario = JSON.stringify({
+      estado: serializarEscenario(estado),
+      obraFiltro: obraFiltro || null,
+    });
+    const r = await pedirDocumento(escenario);
+    const html = (await r.respuesta?.json().catch(() => null))?.html;
+    if (typeof html === 'string') setVistaPdf({ html, escenario });
+    else setErrorPdf(r.error ?? 'No se pudo generar el PDF.');
+    setGenerandoPdf(false);
   }
 
   function irASemana(dir: number) {
@@ -630,10 +658,22 @@ export function TablaProyeccion(props: Props) {
         delta={delta}
         rangoTexto={rangoTexto}
         obraNombre={obraFiltro ? nombreObra[obraFiltro] ?? '' : ''}
-        tocado={tocado}
+        tocado={tocado && !soloLectura}
         simularCompleta={estado.simularCompleta}
         onSimularCompleta={(v) => setEstado((e) => ({ ...e, simularCompleta: v }))}
         onSemana={irASemana}
+        accion={
+          puedeEditar &&
+          !soloLectura && (
+            <Button
+              size="sm"
+              onClick={alPulsarGuardar}
+              disabled={guardando || (sesion !== null && !tocado) || resultado.renglones.length === 0}
+            >
+              {guardando ? 'Guardando…' : 'Guardar'}
+            </Button>
+          )
+        }
       />
 
       {/* Controles */}
@@ -652,69 +692,110 @@ export function TablaProyeccion(props: Props) {
           ))}
         </select>
 
-        <select
-          value={agrupar}
-          onChange={(e) => setAgrupar(e.target.value as Agrupar)}
-          className="min-h-11 rounded-lg border border-neutral-300 px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
-          aria-label="Agrupar por"
-        >
-          <option value="cuadrilla">Agrupar por cuadrilla</option>
-          <option value="obra">Agrupar por obra</option>
-          <option value="ninguno">Sin agrupar</option>
-        </select>
-
-        <Button variant="secondary" size="sm" onClick={() => setGestorAbierto(true)}>
-          Participantes · {estado.participantes.length}
-        </Button>
+        <Menu
+          etiqueta="Agregar"
+          disabled={soloLectura}
+          opciones={[
+            {
+              titulo: 'Agregar varios',
+              detalle: 'Personas del equipo o plazas por contratar',
+              onSelect: () => setMasivoAbierto(true),
+            },
+            {
+              titulo: `Participantes · ${estado.participantes.length}`,
+              detalle: 'Mete o saca gente solo de esta cuenta',
+              onSelect: () => setGestorAbierto(true),
+            },
+          ]}
+        />
         <Ayuda clave="proyeccion.participantes" />
-        <Button variant="secondary" size="sm" onClick={() => setMasivoAbierto(true)}>
-          Agregar varios
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => setConfirmarVaciar(true)}>
-          Vaciar…
-        </Button>
 
-        <span data-guia="proyeccion-rellenar" className="ml-auto flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => rellenar('lunesASabado')}>
-            Completa L–S
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => rellenar('segunSuContrato')}>
-            Según sus días
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => rellenar('sinSabado')}>
-            Sin sábado
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => rellenar('conDomingo')}>
-            Con domingo
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => rellenar('limpiar')}>
-            Limpiar
-          </Button>
-          <Ayuda clave="proyeccion.rellenar" className="self-center" />
+        <span data-guia="proyeccion-rellenar" className="inline-flex items-center">
+          <Menu
+            etiqueta="Llenar días"
+            disabled={soloLectura}
+            opciones={[
+              {
+                titulo: 'Semana completa',
+                detalle: 'Lunes a sábado para todos',
+                onSelect: () => rellenar('lunesASabado'),
+              },
+              {
+                titulo: 'Según sus días',
+                detalle: 'Los que trabaja cada quien por semana',
+                onSelect: () => rellenar('segunSuContrato'),
+              },
+              {
+                titulo: 'Sin sábado',
+                detalle: 'Les quita el sábado a todos',
+                onSelect: () => rellenar('sinSabado'),
+              },
+              {
+                titulo: 'Con domingo',
+                detalle: 'Les agrega el domingo a todos',
+                onSelect: () => rellenar('conDomingo'),
+              },
+              {
+                titulo: 'Limpiar',
+                detalle: 'Quita los días estimados',
+                onSelect: () => rellenar('limpiar'),
+              },
+            ]}
+          />
+          <Ayuda clave="proyeccion.rellenar" />
         </span>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={exportarPdf} disabled={generandoPdf} data-guia="proyeccion-pdf">
-          {generandoPdf ? 'Generando PDF…' : 'PDF de la proyección'}
-        </Button>
-        <Button variant="secondary" size="sm" onClick={irASemanaActual}>
-          Ir a la semana actual
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => setRedondeoAbierto(true)}>
-          {resumenCorto(estado.redondeo)}
-        </Button>
-        <Button variant="secondary" size="sm" onClick={() => setGuardadasAbierto(true)}>
-          Guardadas
-        </Button>
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => setConfirmarReinicio(true)}
-          disabled={!tocado && !sesion}
+          onClick={verPdf}
+          disabled={generandoPdf || resultado.renglones.length === 0}
+          data-guia="proyeccion-pdf"
         >
-          {sesion ? 'Empezar de nuevo' : 'Reiniciar la proyección'}
+          {generandoPdf ? 'Preparando…' : 'PDF'}
         </Button>
+
+        <Menu
+          etiqueta={<span aria-hidden="true">⋮</span>}
+          ariaLabel="Más opciones"
+          opciones={[
+            {
+              titulo: 'Proyecciones guardadas',
+              detalle: 'Abre, copia o renombra las que ya tienes',
+              onSelect: () => setGuardadasAbierto(true),
+            },
+            {
+              titulo: resumenCorto(estado.redondeo),
+              detalle: 'Cómo se redondean las cifras',
+              onSelect: () => setRedondeoAbierto(true),
+            },
+            { titulo: 'Ir a la semana actual', onSelect: irASemanaActual },
+            {
+              grupo: 'Agrupar por',
+              titulo: 'Cuadrilla',
+              activa: agrupar === 'cuadrilla',
+              onSelect: () => setAgrupar('cuadrilla'),
+            },
+            { titulo: 'Obra', activa: agrupar === 'obra', onSelect: () => setAgrupar('obra') },
+            {
+              titulo: 'Sin agrupar',
+              activa: agrupar === 'ninguno',
+              onSelect: () => setAgrupar('ninguno'),
+            },
+            {
+              grupo: 'Empezar otra vez',
+              titulo: sesion ? 'Empezar de nuevo' : 'Reiniciar la proyección',
+              detalle: 'Regresa a los días de contrato de cada quien',
+              disabled: !tocado && !sesion && estado === estadoInicial,
+              onSelect: () => setConfirmarReinicio(true),
+            },
+            {
+              titulo: 'Vaciar…',
+              detalle: 'Saca a todos de esta cuenta',
+              onSelect: () => setConfirmarVaciar(true),
+            },
+          ]}
+        />
       </div>
 
       {/* Qué proyección se está viendo, y si se puede tocar. Va arriba de la
@@ -725,7 +806,7 @@ export function TablaProyeccion(props: Props) {
           className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
             soloLectura
               ? 'border-amber-200 bg-amber-50 text-amber-900'
-              : 'border-neutral-200 bg-neutral-50 text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200'
+              : 'border-neutral-200 bg-neutral-50 text-neutral-700'
           }`}
         >
           <span>
@@ -744,7 +825,7 @@ export function TablaProyeccion(props: Props) {
           <button
             type="button"
             onClick={() => setSesion(null)}
-            className={`ml-auto rounded border border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700 ${FOCO}`}
+            className={`ml-auto rounded border border-neutral-300 px-2 py-0.5 text-xs ${FOCO}`}
           >
             Cerrar
           </button>
@@ -929,7 +1010,7 @@ export function TablaProyeccion(props: Props) {
 
       <p className="text-xs text-neutral-500">
         La proyección trae a todos los colaboradores asignados a una obra activa.
-        Con <strong>Participantes</strong> puedes sacar o meter gente solo para esta
+        En <strong>Agregar → Participantes</strong> puedes sacar o meter gente solo para esta
         cuenta — incluidos los que todavía no están asignados a ninguna obra.
       </p>
 
@@ -1025,6 +1106,7 @@ export function TablaProyeccion(props: Props) {
                 : null,
             )
           }
+          onGuardado={() => setASalvo(estado)}
           onCerrar={() => setGuardadasAbierto(false)}
         />
       )}
@@ -1052,6 +1134,39 @@ export function TablaProyeccion(props: Props) {
           onQuitar={borrarAjuste}
           onCerrar={() => setAjusteAbierto(null)}
         />
+      )}
+
+      {vistaPdf && <VistaPdfProyeccion {...vistaPdf} onCerrar={() => setVistaPdf(null)} />}
+
+      {nombreNuevo !== null && (
+        <Modal
+          open
+          onClose={() => setNombreNuevo(null)}
+          title="Guardar la proyección"
+          size="sm"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setNombreNuevo(null)}>
+                Cancelar
+              </Button>
+              <Button
+                disabled={guardando || !nombreNuevo.trim()}
+                onClick={() => guardar(nombreNuevo.trim())}
+              >
+                Guardar
+              </Button>
+            </>
+          }
+        >
+          <label className="block text-sm text-neutral-700">
+            Nombre
+            <Input
+              className="mt-1"
+              value={nombreNuevo}
+              onChange={(e) => setNombreNuevo(e.target.value)}
+            />
+          </label>
+        </Modal>
       )}
 
       {confirmarReinicio && (
@@ -1124,8 +1239,8 @@ export function TablaProyeccion(props: Props) {
           }
         >
           <p className="text-sm text-neutral-700">
-            Se pierde lo que armaste en esta semana: los días, los salarios y los ajustes. La
-            proyección no se guarda.
+            Se pierden los cambios que no has guardado: los días, los salarios y los ajustes.
+            Si los quieres conservar, quédate y toca «Guardar».
           </p>
         </Modal>
       )}
@@ -1151,6 +1266,8 @@ function TarjetaEscenario(props: {
   simularCompleta: boolean;
   onSimularCompleta: (v: boolean) => void;
   onSemana: (dir: number) => void;
+  /// El botón de guardar, junto a la semana.
+  accion: ReactNode;
 }) {
   const { resultado: r, vista, delta, simularCompleta } = props;
   const [leyendaAbierta, setLeyendaAbierta] = useState(false);
@@ -1163,27 +1280,23 @@ function TarjetaEscenario(props: {
             simularCompleta ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'
           }`}
         >
-          {simularCompleta ? '🧪 HIPÓTESIS' : '📋 ESCENARIO'}
+          {simularCompleta ? 'Hipótesis' : 'Escenario'}
           <span className="font-normal">· no toca el pase de lista</span>
           <Ayuda clave="proyeccion.escenario" className="-my-1" />
         </span>
 
-        <div className="flex items-center gap-1">
-          <Button variant="secondary" size="sm" onClick={() => props.onSemana(-1)}>
+        <div className="flex flex-wrap items-center gap-1">
+          {props.tocado && <Badge tone="amber">Sin guardar</Badge>}
+          <Button variant="secondary" size="sm" aria-label="Semana anterior" onClick={() => props.onSemana(-1)}>
             ‹
           </Button>
           <span className="px-1 text-sm font-medium text-neutral-700">
             {props.rangoTexto}
-            {props.tocado && (
-              <span
-                title="Tienes cambios sin guardar en esta semana"
-                className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-indigo-500 align-middle"
-              />
-            )}
           </span>
-          <Button variant="secondary" size="sm" onClick={() => props.onSemana(1)}>
+          <Button variant="secondary" size="sm" aria-label="Semana siguiente" onClick={() => props.onSemana(1)}>
             ›
           </Button>
+          {props.accion}
         </div>
       </div>
 
@@ -1217,9 +1330,18 @@ function TarjetaEscenario(props: {
         )}
       </div>
 
-      <p className="mt-0.5 text-sm text-neutral-600">
-        <span className="tabular-nums">{formatCurrency(r.totalCapturado)}</span> en firme +{' '}
-        <span className="tabular-nums">{formatCurrency(r.totalProyectado)}</span> estimado
+      {/* Cuánto ya es seguro y cuánto es supuesto, con los colores de los días. */}
+      <div aria-hidden="true" className="mt-3 flex h-2 gap-0.5 overflow-hidden rounded-full bg-neutral-200">
+        {r.totalCapturado > 0 && (
+          <div className="bg-green-700" style={{ flex: r.totalCapturado }} />
+        )}
+        {r.totalProyectado > 0 && (
+          <div className="bg-blue-700" style={{ flex: r.totalProyectado }} />
+        )}
+      </div>
+      <p className="mb-1 mt-1.5 flex flex-wrap justify-between gap-x-4 text-sm font-semibold tabular-nums">
+        <span className="text-green-700">{formatCurrency(r.totalCapturado)} ya capturado</span>
+        <span className="text-blue-700">{formatCurrency(r.totalProyectado)} estimado</span>
       </p>
       <p className="text-sm text-neutral-500">
         <span className="tabular-nums">{sinCeros(r.diasHombre)}</span> días-hombre ·{' '}

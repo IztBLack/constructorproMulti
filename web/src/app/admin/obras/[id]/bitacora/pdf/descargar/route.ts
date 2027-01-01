@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { bloquearSiApagado } from '@/lib/data/modulos';
 import { createClient } from '@/lib/supabase/server';
+import { conOpcionesDeUrl } from '@/lib/pdf/opciones';
 import { renderHtmlToPdf, pdfResponse } from '@/lib/pdf/render-html-to-pdf';
 import { htmlBitacoraPdf } from '../datos';
 
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
 
   try {
-    const bytes = await renderHtmlToPdf(r.html);
+    const bytes = await renderHtmlToPdf(conOpcionesDeUrl(r.html, request.nextUrl.searchParams));
     const inline = request.nextUrl.searchParams.get('disp') === 'inline';
     const sufijo = r.paraCliente ? '_cliente' : '';
     return pdfResponse(

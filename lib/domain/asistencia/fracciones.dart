@@ -52,6 +52,12 @@ OpcionFraccion opcionDeFraccion(double f) => opcionesFraccion.firstWhere(
 /// Símbolo corto de [f] (`·`, `½`, `¾`, `1`). Gemelo de `etiquetaFraccion` de la web.
 String simboloFraccion(double f) => opcionDeFraccion(f).simbolo;
 
+/// Un día que nadie ha marcado. Es distinto de la falta (`·`), que sí es un
+/// registro: la proyección, por ejemplo, no paga una falta pero sí estima un
+/// día sin marcar. Espejo de `SIN_MARCAR` en la web.
+const simboloSinMarcar = '–';
+const nombreSinMarcar = 'Sin marcar';
+
 /// Nombre legible de [f] (`Falta`, `Medio`, `Tres cuartos`, `Completo`): el
 /// que va en textos largos y en la etiqueta del lector de pantalla. (No se
 /// llama `etiquetaFraccion` porque en la web ese nombre devuelve el SÍMBOLO.)
