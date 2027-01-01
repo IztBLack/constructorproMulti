@@ -5,11 +5,16 @@ import '../../core/db/app_database.dart' as db;
 import '../../core/format/format.dart';
 import '../../core/sync/rol_provider.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
 import '../../data/providers.dart';
+import '../../domain/asistencia/fracciones.dart';
 import '../../domain/logic/proyeccion_nomina.dart';
 import '../../domain/models/models.dart' as dom;
+import '../common/app_badge.dart';
 import '../common/app_snackbar.dart';
 import '../common/empty_state_view.dart';
+import '../common/fila_semana.dart';
+import '../common/lista_agrupada.dart';
 import 'ajuste_sheet.dart';
 import 'ficha_persona.dart';
 import '../../domain/logic/redondeo_proyeccion.dart';
@@ -19,6 +24,8 @@ import 'redondeo_sheet.dart';
 import 'proyeccion_controller.dart';
 import 'proyeccion_pdf.dart';
 import 'proyeccion_tabla.dart';
+
+part 'proyeccion_lista.dart';
 
 /// Anchos de la tabla. Se declaran juntos porque el encabezado, el cuerpo y el
 /// pie TIENEN que medir lo mismo: son tres filas independientes que solo se ven
@@ -220,13 +227,18 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     final vista = ref.watch(proyeccionVistaProvider);
     final colores = context.colores;
+    final enLista =
+        MediaQuery.sizeOf(context).width < anchoMinimoTablaSemana;
+    final letraDelTelefono = MediaQuery.textScalerOf(context);
 
     final pantalla = Scaffold(
       backgroundColor: colores.page,
       appBar: _appBar(context),
-      body: Column(
+      body: enLista
+          ? _cuerpoLista(vista, letraDelTelefono)
+          : Column(
         children: [
-          _BannerModo(),
+          const _BannerModo(),
           _CintaTotales(
               // La llave por semana descarta el total anterior al cambiar de
               // semana: si no, el delta anunciaría como «cambio» el salto entre
@@ -248,12 +260,37 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       ),
       bottomNavigationBar: _BarraAcciones(vista: vista),
     );
-    // Tope de letra SOLO aquí: es una tabla densa, y al 200 % los avisos se
-    // comían el alto y no quedaban renglones. La ficha de cada persona, que se
-    // abre al tocar su nombre, sí crece completa.
+    // Tope de letra para la tabla y las barras, que son densas: al 200 % se
+    // comían el alto y no quedaban renglones. La lista del teléfono y la ficha
+    // de cada persona sí crecen completas.
     return MediaQuery.withClampedTextScaling(
         maxScaleFactor: _escalaMaxima, child: pantalla);
   }
+
+  /// En el teléfono: el total fijo y TODO lo demás desplazable, para que los
+  /// avisos no le quiten a la gente su lugar en una pantalla chica.
+  Widget _cuerpoLista(ProyeccionVista vista, TextScaler letra) => Column(
+        children: [
+          _CintaTotales(
+              key: ValueKey(ref.watch(semanaProyeccionProvider)),
+              resultado: vista.resultado,
+              redondeada: vista.redondeada,
+              plazas: _resumenPlazas(vista),
+              obraNombre: vista.nombreObraFiltro,
+              enLista: vista),
+          Expanded(
+            child: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: letra),
+                child: _ListaProyeccion(
+                    vista: vista,
+                    grupos: _grupos(vista),
+                    plazas: _resumenPlazas(vista)),
+              ),
+            ),
+          ),
+        ],
+      );
 
   // ── Barra superior ────────────────────────────────────────────────────────
 
@@ -271,7 +308,8 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     // En un teléfono la semana baja a su propia línea: junto al título lo dejaba
     // en «Proyec…», y con una guardada abierta no se sabía cuál era.
-    final angosta = MediaQuery.sizeOf(context).width < 600;
+    final angosta =
+        MediaQuery.sizeOf(context).width < anchoMinimoTablaSemana;
     final semana = <Widget>[
       IconButton(
         icon: const Icon(Icons.chevron_left),
@@ -528,12 +566,7 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (vista.resultado.renglones.isEmpty) {
-      return EmptyStateView(
-        icon: Icons.table_chart_outlined,
-        title: 'No hay nadie en la proyección.',
-        hint: 'Con «Agregar» metes a gente del equipo o plazas ficticias: '
-            'puesto o apodo, sueldo y cuántas personas.',
-      );
+      return const _ProyeccionVacia();
     }
 
     final colores = context.colores;
@@ -583,11 +616,44 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       .read(proyeccionEstadoProvider)
       .obraBaseDe(id, vista.obraPorColaborador[id] ?? '');
 
+  /// La gente agrupada como se pidió. La usan la tabla y la lista, para que las
+  /// dos enseñen los mismos grupos con los mismos subtotales.
+  List<_Grupo> _grupos(ProyeccionVista vista) {
+    final agrupar = ref.watch(agruparProyeccionProvider);
+    final todos = vista.resultado.renglones;
+    if (agrupar == AgruparPor.ninguno) {
+      return [(nombre: null, cuadrillaId: null, subtotal: 0, renglones: todos)];
+    }
+
+    final porGrupo = <String, List<ProyeccionRenglon>>{};
+    for (final r in todos) {
+      final clave = agrupar == AgruparPor.obra
+          ? _obraDe(vista, r.colaborador.id)
+          : (r.cuadrillaId ?? '');
+      (porGrupo[clave] ??= []).add(r);
+    }
+    return [
+      for (final MapEntry(key: clave, value: items) in porGrupo.entries)
+        (
+          nombre: agrupar == AgruparPor.obra
+              ? (vista.nombreObra[clave] ?? 'Sin obra')
+              : (vista.nombreCuadrilla[clave] ?? 'Sin cuadrilla'),
+          // Solo una cuadrilla real admite un ajuste dirigido a ella; un grupo
+          // por obra o el cajón de «sin cuadrilla» no tienen a quién cargárselo.
+          cuadrillaId:
+              agrupar == AgruparPor.cuadrilla && clave.isNotEmpty ? clave : null,
+          // Se suma lo MOSTRADO y no lo exacto: con redondeo activo, un subtotal
+          // exacto debajo de renglones redondeados no cuadraría con lo que se ve.
+          subtotal: vista.redondeada.subtotalDe(items).mostrado,
+          renglones: items,
+        ),
+    ];
+  }
+
   /// Arma los renglones ya agrupados. Cada grupo mete una fila de encabezado con
   /// su subtotal, que es la cifra que de verdad se compara entre cuadrillas.
   List<RenglonTabla> _renglones(
       BuildContext context, ProyeccionVista vista, _Anchos anchos) {
-    final agrupar = ref.watch(agruparProyeccionProvider);
     final resultado = vista.resultado;
     final escala = _escalaDe(context);
     final salida = <RenglonTabla>[];
@@ -600,48 +666,21 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
       ));
     }
 
-    if (agrupar == AgruparPor.ninguno) {
-      resultado.renglones.forEach(agregarRenglon);
-    } else {
-      final porGrupo = <String, List<ProyeccionRenglon>>{};
-      final orden = <String>[];
-      for (final r in resultado.renglones) {
-        final clave = agrupar == AgruparPor.obra
-            ? _obraDe(vista, r.colaborador.id)
-            : (r.cuadrillaId ?? '');
-        if (!porGrupo.containsKey(clave)) {
-          porGrupo[clave] = [];
-          orden.add(clave);
-        }
-        porGrupo[clave]!.add(r);
-      }
-
-      for (final clave in orden) {
-        final items = porGrupo[clave]!;
-        final nombre = agrupar == AgruparPor.obra
-            ? (vista.nombreObra[clave] ?? 'Sin obra')
-            : (vista.nombreCuadrilla[clave] ?? 'Sin cuadrilla');
-        // Se suma lo MOSTRADO y no lo exacto: con redondeo activo, un subtotal
-        // exacto debajo de renglones redondeados no cuadraría con lo que se ve.
-        final subtotal = vista.redondeada.subtotalDe(items);
-
+    for (final g in _grupos(vista)) {
+      if (g.nombre != null) {
         salida.add(RenglonTabla(
           alto: _altoGrupo * escala,
           esGrupo: true,
-          fijo: _EtiquetaGrupo(nombre: nombre, cuantos: items.length),
+          fijo: _EtiquetaGrupo(nombre: g.nombre!, cuantos: g.renglones.length),
           desplazable: _SubtotalGrupo(
-            subtotal: subtotal.mostrado,
-            // Solo una cuadrilla real admite un ajuste dirigido a ella; un
-            // grupo por obra o el cajón de «sin cuadrilla» no tienen a quién
-            // cargárselo.
-            cuadrillaId:
-                agrupar == AgruparPor.cuadrilla && clave.isNotEmpty ? clave : null,
-            nombreCuadrilla: nombre,
+            subtotal: g.subtotal,
+            cuadrillaId: g.cuadrillaId,
+            nombreCuadrilla: g.nombre!,
             anchos: anchos,
           ),
         ));
-        items.forEach(agregarRenglon);
       }
+      g.renglones.forEach(agregarRenglon);
     }
 
     // Ajustes de cuadrilla que NO se repartieron: son parte del total y tienen
@@ -659,6 +698,26 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
 
     return salida;
   }
+}
+
+/// Un grupo de la tabla o de la lista. Sin nombre = vista «Plano».
+typedef _Grupo = ({
+  String? nombre,
+  String? cuadrillaId,
+  double subtotal,
+  List<ProyeccionRenglon> renglones,
+});
+
+class _ProyeccionVacia extends StatelessWidget {
+  const _ProyeccionVacia();
+
+  @override
+  Widget build(BuildContext context) => const EmptyStateView(
+        icon: Icons.group_add_outlined,
+        title: 'No hay nadie en la proyección.',
+        hint: 'Con «Agregar» metes a gente del equipo o plazas ficticias: '
+            'puesto o apodo, sueldo y cuántas personas.',
+      );
 }
 
 String _rangoSemana(int lunesMillis) {
@@ -680,6 +739,11 @@ String _rangoSemana(int lunesMillis) {
 /// No se puede cerrar a propósito: el riesgo real de esta pantalla es que
 /// alguien confunda un escenario con la raya y pague con él.
 class _BannerModo extends ConsumerWidget {
+  const _BannerModo({this.compacto = false});
+
+  /// En la lista del teléfono: dice los colores de sus días, en menos palabras.
+  final bool compacto;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colores;
@@ -731,8 +795,11 @@ class _BannerModo extends ConsumerWidget {
               simulando
                   ? 'Hipótesis: se ignora lo capturado y puedes mover toda la '
                       'semana. Nada de esto toca el pase de lista.'
-                  : 'Estás proyectando. Las celdas con color ya están '
-                      'capturadas; las punteadas son estimaciones tuyas.',
+                  : compacto
+                      ? 'Estás proyectando: en azul, tu estimado; en verde, lo '
+                          'ya capturado.'
+                      : 'Estás proyectando. Las celdas con color ya están '
+                          'capturadas; las punteadas son estimaciones tuyas.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: simulando ? c.warning : c.info,
                   fontWeight: FontWeight.w600),
@@ -759,8 +826,12 @@ class _CintaTotales extends StatefulWidget {
       required this.resultado,
       required this.obraNombre,
       required this.redondeada,
-      required this.plazas});
+      required this.plazas,
+      this.enLista});
   final ProyeccionResultado resultado;
+
+  /// Con valor, se pinta compacta para la lista del teléfono ([_TotalFijo]).
+  final ProyeccionVista? enLista;
 
   /// El mismo resultado, visto con el redondeo del escenario.
   final ProyeccionRedondeada redondeada;
@@ -801,6 +872,9 @@ class _CintaTotalesState extends State<_CintaTotales> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.enLista case final vista?) {
+      return _TotalFijo(vista: vista, delta: _delta);
+    }
     final c = context.colores;
     final resultado = widget.resultado;
     return Container(
@@ -858,10 +932,16 @@ class _CintaTotalesState extends State<_CintaTotales> {
 /// Aviso de que parte del total no es gente contratada.
 class _AvisoPlazas extends StatelessWidget {
   const _AvisoPlazas(
-      {required this.cuantas, required this.monto, required this.total});
+      {required this.cuantas,
+      required this.monto,
+      required this.total,
+      this.todas = false});
   final int cuantas;
   final double monto;
   final double total;
+
+  /// No hay nadie contratado: la resta daría cero y no dice nada.
+  final bool todas;
 
   @override
   Widget build(BuildContext context) {
@@ -876,9 +956,12 @@ class _AvisoPlazas extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Incluye ${cuantas == 1 ? '1 plaza' : '$cuantas plazas'} '
+              todas
+                  ? 'Todas son plazas sin contratar.'
+                  : 'Incluye ${cuantas == 1 ? '1 plaza' : '$cuantas plazas'} '
               'todavía sin contratar por ${Fmt.money(monto)}. '
-              'Sin ellas la raya es de ${Fmt.money(total - monto)}.',
+              'Sin ${cuantas == 1 ? 'ella' : 'ellas'} la raya es de '
+              '${Fmt.money(total - monto)}.',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: c.accent, fontWeight: FontWeight.w600),
             ),
@@ -1062,6 +1145,39 @@ class _EncabezadoNombre extends StatelessWidget {
       );
 }
 
+/// A quién se le puede mover ese día: los destajistas no tienen días (prenderles
+/// celdas no cambiaría el cálculo) y lo capturado no se toca sin simular.
+({List<String> ids, Set<String> bloqueados}) _movibles(
+    WidgetRef ref, ProyeccionVista vista, int dia) {
+  final simulando = ref.read(proyeccionEstadoProvider).simularCompleta;
+  final ids = vista.resultado.renglones
+      .where((r) => r.colaborador.tipoPago == dom.TipoPago.dia)
+      .map((r) => r.colaborador.id)
+      .toList();
+  return (
+    ids: ids,
+    bloqueados: {
+      for (final id in ids)
+        if (!simulando && (vista.diasBloqueados[id]?.contains(dia) ?? false)) id,
+    },
+  );
+}
+
+void _alternarColumna(WidgetRef ref, ProyeccionVista vista, int dia) {
+  final m = _movibles(ref, vista, dia);
+  ref
+      .read(proyeccionEstadoProvider.notifier)
+      .alternarColumna(dia, m.ids, bloqueados: m.bloqueados);
+}
+
+/// Si tocar ese día lo apagaría: la misma regla de `alternarColumna`.
+bool _todosTienenDia(WidgetRef ref, ProyeccionVista vista, int dia) {
+  final m = _movibles(ref, vista, dia);
+  final estado = ref.read(proyeccionEstadoProvider);
+  final movibles = m.ids.where((id) => !m.bloqueados.contains(id));
+  return movibles.isNotEmpty && movibles.every((id) => estado.tieneDia(id, dia));
+}
+
 /// Encabezado de los siete días. Cada día es un botón: prende o apaga la
 /// columna completa para todos los que se puedan mover.
 class _EncabezadoDias extends ConsumerWidget {
@@ -1084,7 +1200,7 @@ class _EncabezadoDias extends ConsumerWidget {
             SizedBox(
               width: anchos.dia,
               child: InkWell(
-                onTap: () => _alternarColumna(ref, d),
+                onTap: () => _alternarColumna(ref, vista, d),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -1109,25 +1225,6 @@ class _EncabezadoDias extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  void _alternarColumna(WidgetRef ref, int dia) {
-    final estado = ref.read(proyeccionEstadoProvider);
-    // Los destajistas no tienen días: incluirlos aquí les prendería celdas que
-    // el cálculo ignora, y el encabezado diría que «no pasó nada».
-    final movibles = vista.resultado.renglones
-        .where((r) => r.colaborador.tipoPago == dom.TipoPago.dia)
-        .map((r) => r.colaborador.id)
-        .toList();
-    final bloqueados = {
-      for (final id in movibles)
-        if (!estado.simularCompleta &&
-            (vista.diasBloqueados[id]?.contains(dia) ?? false))
-          id,
-    };
-    ref
-        .read(proyeccionEstadoProvider.notifier)
-        .alternarColumna(dia, movibles, bloqueados: bloqueados);
   }
 
   Widget _celdaTitulo(String texto, double ancho, BuildContext context) =>
@@ -1420,6 +1517,14 @@ class _CeldaDatos extends ConsumerWidget {
   }
 }
 
+String _descripcionCelda(CeldaDia celda) => switch (celda.origen) {
+      OrigenCelda.real when celda.fraccion > 0 =>
+        'asistió (capturado, ${_sinCeros(celda.fraccion)})',
+      OrigenCelda.real => 'faltó (capturado)',
+      OrigenCelda.proyectada => 'se espera que asista',
+      OrigenCelda.vacia => 'no cuenta',
+    };
+
 /// Una celda de día.
 ///
 /// Los cuatro estados se distinguen por FORMA además de por color (relleno vs.
@@ -1479,7 +1584,7 @@ class _Celda extends ConsumerWidget {
 
     return Semantics(
       button: !bloqueada,
-      label: '${_nombresDia[celda.indice]}: ${_descripcion(celda)}',
+      label: '${_nombresDia[celda.indice]}: ${_descripcionCelda(celda)}',
       child: InkWell(
         onTap: () => bloqueada
             ? _avisarBloqueada(context)
@@ -1522,14 +1627,6 @@ class _Celda extends ConsumerWidget {
     );
   }
 
-  String _descripcion(CeldaDia celda) => switch (celda.origen) {
-        OrigenCelda.real when celda.fraccion > 0 =>
-          'asistió (capturado, ${_sinCeros(celda.fraccion)})',
-        OrigenCelda.real => 'faltó (capturado)',
-        OrigenCelda.proyectada => 'se espera que asista',
-        OrigenCelda.vacia => 'no cuenta',
-      };
-
   void _avisarBloqueada(BuildContext context) => showAppSnack(
         context,
         'Ese día ya está en el pase de lista. Prende «Simular semana completa» '
@@ -1552,9 +1649,7 @@ class _CeldaPrestada extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colores;
     final obra = nombreObra.isEmpty ? 'otra obra' : nombreObra;
-    final iniciales = nombreObra.isEmpty
-        ? '?'
-        : nombreObra.substring(0, nombreObra.length < 2 ? 1 : 2).toUpperCase();
+    final iniciales = _iniciales(nombreObra);
 
     return Semantics(
       label: '${_nombresDia[celda.indice]}: ese día se va a $obra',
@@ -1582,6 +1677,22 @@ class _CeldaPrestada extends StatelessWidget {
   }
 }
 
+Future<void> _pedirDestajo(
+    BuildContext context, WidgetRef ref, ProyeccionRenglon renglon) async {
+  final monto = await pedirMonto(
+    context,
+    titulo: 'Destajo estimado de la semana',
+    ayuda: '${renglon.colaborador.nombre} · es el TOTAL de la semana, '
+        'no un extra sobre lo ya registrado.',
+    inicial: renglon.destajo,
+  );
+  if (monto != null) {
+    ref
+        .read(proyeccionEstadoProvider.notifier)
+        .setDestajo(renglon.colaborador.id, monto);
+  }
+}
+
 /// Campo de monto de un destajista.
 class _CampoDestajo extends ConsumerWidget {
   const _CampoDestajo({required this.renglon});
@@ -1593,20 +1704,7 @@ class _CampoDestajo extends ConsumerWidget {
     final t = Theme.of(context).textTheme;
 
     return InkWell(
-      onTap: () async {
-        final monto = await pedirMonto(
-          context,
-          titulo: 'Destajo estimado de la semana',
-          ayuda: '${renglon.colaborador.nombre} · es el TOTAL de la semana, '
-              'no un extra sobre lo ya registrado.',
-          inicial: renglon.destajo,
-        );
-        if (monto != null) {
-          ref
-              .read(proyeccionEstadoProvider.notifier)
-              .setDestajo(renglon.colaborador.id, monto);
-        }
-      },
+      onTap: () => _pedirDestajo(context, ref, renglon),
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1918,6 +2016,16 @@ class _PieTotales extends StatelessWidget {
 // Barra de acciones
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// Con letra grande encoge en vez de partirse («Agreg-ar»).
+class _UnaLinea extends StatelessWidget {
+  const _UnaLinea(this.texto);
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+      fit: BoxFit.scaleDown, child: Text(texto, maxLines: 1));
+}
+
 class _BarraAcciones extends ConsumerWidget {
   const _BarraAcciones({required this.vista});
   final ProyeccionVista vista;
@@ -1937,7 +2045,7 @@ class _BarraAcciones extends ConsumerWidget {
             Expanded(
               child: TextButton.icon(
                 icon: const Icon(Icons.person_add_alt, size: 18),
-                label: const Text('Agregar'),
+                label: const _UnaLinea('Agregar'),
                 // Ya no se apaga cuando no quedan candidatos: aunque el equipo
                 // entero esté adentro, siempre se pueden crear plazas nuevas.
                 onPressed: vista.soloLectura
@@ -1950,21 +2058,25 @@ class _BarraAcciones extends ConsumerWidget {
                 tooltip: 'Rellenos rápidos',
                 enabled: !vista.soloLectura,
                 onSelected: (r) => _rellenar(ref, r),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
                       value: RellenoSemana.lunesASabado,
                       child: Text('Completa lunes a sábado')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.segunSuContrato,
                       child: Text('Según los días de cada quien')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.sinSabado, child: Text('Sin sábado')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.conDomingo,
                       child: Text('Con domingo')),
-                  PopupMenuItem(
+                  const PopupMenuItem(
                       value: RellenoSemana.limpiar,
                       child: Text('Limpiar lo proyectado')),
+                  const PopupMenuDivider(),
+                  PopupMenuItem(
+                      onTap: () => _elegirDiaCompleto(context, ref, vista),
+                      child: const Text('Un día para todos…')),
                 ],
                 child: const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
@@ -1973,7 +2085,7 @@ class _BarraAcciones extends ConsumerWidget {
                     children: [
                       Icon(Icons.auto_fix_high, size: 18),
                       SizedBox(width: 6),
-                      Text('Rellenos'),
+                      Flexible(child: _UnaLinea('Rellenos')),
                     ],
                   ),
                 ),
@@ -1982,7 +2094,7 @@ class _BarraAcciones extends ConsumerWidget {
             Expanded(
               child: TextButton.icon(
                 icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                label: const Text('PDF'),
+                label: const _UnaLinea('PDF'),
                 onPressed: vista.resultado.renglones.isEmpty
                     ? null
                     : () => exportarProyeccionPdf(context, ref, vista),

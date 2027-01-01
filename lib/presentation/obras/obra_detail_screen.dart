@@ -30,10 +30,13 @@ import '../../domain/logic/flujo_calculator.dart';
 import '../../domain/mappers.dart';
 import '../../domain/nomina_de_obra.dart';
 import '../../pdf/pdf_service.dart';
+import '../common/app_badge.dart';
 import '../common/app_card.dart';
 import '../common/app_snackbar.dart';
 import '../common/hoja_formulario.dart';
+import '../common/fila_semana.dart';
 import '../common/insignia_sync.dart';
+import '../common/lista_agrupada.dart';
 import '../common/confirm_dialog.dart';
 import '../common/error_state_view.dart';
 import '../common/money_text.dart';
@@ -133,6 +136,9 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
   DateTime _diaAsistencia = DateTime.now();
   int _inicioSemana = Semana.inicioSemana(DateTime.now());
   bool _asistVistaSemana = false;
+
+  /// Personas abiertas en la lista semanal del teléfono.
+  final _semanaAbiertas = <String>{};
 
   /// El párrafo propio del estado de cuenta de esta obra. En estado local y no
   /// leído de `widget.obra` porque esta pantalla recibe la obra ya cargada:
@@ -749,6 +755,10 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
       return n.isEmpty ? '?' : n[0].toUpperCase();
     }
 
+    if (MediaQuery.sizeOf(context).width < anchoMinimoTablaSemana) {
+      return _listaSemana(trabajadores, dias, mapa, otrasPorCelda, nombreObra);
+    }
+
     final cs = Theme.of(context).colorScheme;
 
     return SingleChildScrollView(
@@ -818,6 +828,96 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
           }).toList(),
         ),
       ),
+    );
+  }
+
+  /// La semana en el teléfono: una fila por persona con sus siete días, en vez
+  /// de una tabla que se salía de la pantalla. Los toques hacen lo mismo.
+  Widget _listaSemana(
+      List<Colaborador> trabajadores,
+      List<DateTime> dias,
+      Map<String, double> mapa,
+      Map<String, List<Asistencia>> otrasPorCelda,
+      Map<String, String> nombreObra) {
+    final t = Theme.of(context).textTheme;
+    final c = context.colores;
+
+    Widget fila(Colaborador p) {
+      var total = 0.0;
+      final celdas = <DiaSemana>[];
+      for (var i = 0; i < 7; i++) {
+        final d = dias[i];
+        final millis = Semana.inicioDia(d);
+        final key = '${p.id}|$millis';
+        final otras = otrasPorCelda[key] ?? const <Asistencia>[];
+        if (otras.isNotEmpty) {
+          final principal =
+              otras.reduce((a, b) => a.fraccion >= b.fraccion ? a : b);
+          final obra = nombreObra[principal.obraId] ?? 'otra obra';
+          celdas.add(DiaSemana(
+            indice: i,
+            numero: d.day,
+            estado: EstadoDia.otraObra,
+            simbolo: obra.isEmpty ? '?' : obra[0].toUpperCase(),
+            descripcion: 'trabajó en $obra',
+            onTap: () => _detalleCeldaOtraObra(p.nombre, d, otras, nombreObra),
+          ));
+          continue;
+        }
+        final f = mapa[key] ?? 0.0;
+        total += f;
+        celdas.add(DiaSemana(
+          indice: i,
+          numero: d.day,
+          estado: f > 0 ? EstadoDia.asistio : EstadoDia.vacio,
+          simbolo: simboloFraccion(f),
+          parcial: f > 0 && f < 1,
+          descripcion: nombreFraccion(f),
+          onTap: () => _editarCeldaSemana(p.id, p.nombre, d, millis),
+        ));
+      }
+      final cuantos = textoDias(total);
+      final enOtra =
+          celdas.where((d) => d.estado == EstadoDia.otraObra).length;
+      final subtitulo = enOtra == 0
+          ? null
+          : '$enOtra ${enOtra == 1 ? 'día' : 'días'} en otra obra';
+      return FilaSemana(
+        key: ValueKey('semana-${p.id}'),
+        icono: Icons.person_outline,
+        tono: BadgeTone.success,
+        titulo: p.nombre,
+        subtitulo: subtitulo,
+        avisoSubtitulo: enOtra > 0,
+        valor: Text(cuantos,
+            style: t.bodyLarge
+                ?.copyWith(fontWeight: FontWeight.w600, color: c.textStrong)),
+        dias: celdas,
+        etiqueta: [
+          p.nombre,
+          cuantos,
+          ?subtitulo,
+          for (final d in celdas)
+            if (d.estado != EstadoDia.vacio)
+              '${nombreDia(d.indice)} ${d.descripcion}',
+        ].join(', '),
+        abierta: _semanaAbiertas.contains(p.id),
+        onAlternar: () => setState(() => _semanaAbiertas.contains(p.id)
+            ? _semanaAbiertas.remove(p.id)
+            : _semanaAbiertas.add(p.id)),
+      );
+    }
+
+    return ListView(
+      padding: margenesDeLista(context, MediaQuery.sizeOf(context).width,
+          arriba: 16),
+      children: [
+        GrupoLista(
+          titulo: 'Semana del ${Fmt.dayName(dias.first)} al '
+              '${Fmt.dayName(dias.last)}',
+          children: [for (final p in trabajadores) fila(p)],
+        ),
+      ],
     );
   }
 

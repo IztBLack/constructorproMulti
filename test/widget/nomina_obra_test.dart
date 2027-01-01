@@ -10,6 +10,7 @@ import 'package:constructorpro/core/sync/rol_provider.dart';
 import 'package:constructorpro/core/theme/app_theme.dart';
 import 'package:constructorpro/data/providers.dart';
 import 'package:constructorpro/data/repositories.dart';
+import 'package:constructorpro/presentation/common/fila_semana.dart';
 import 'package:constructorpro/presentation/obras/obra_detail_screen.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -185,4 +186,37 @@ void main() {
     expect(find.text('No tienes acceso a la nómina.'), findsOneWidget);
     expect(find.textContaining('\$'), findsNothing);
   });
+
+  for (final (ancho, enLista) in [(360.0, true), (1000.0, false)]) {
+    prueba('la semana de asistencia a $ancho dp es ${enLista ? 'lista' : 'tabla'}',
+        (t) async {
+      t.view.physicalSize = Size(ancho, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(montar(pestana: PestanaObra.asistencia));
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.tap(find.text('Semana'));
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(t.takeException(), isNull);
+      expect(find.byType(FilaSemana), enLista ? findsOneWidget : findsNothing);
+      expect(find.byType(DataTable), enLista ? findsNothing : findsOneWidget);
+      if (!enLista) return;
+
+      expect(find.text('2 días'), findsOneWidget);
+      await t.tap(find.text('Ana'));
+      await t.pump();
+      final lunes = find.bySemanticsLabel(RegExp(r'^lunes \d+: Completo'));
+      expect(lunes, findsOneWidget);
+      // Tocar un día abre el mismo diálogo que la celda de la tabla.
+      await t.tap(lunes);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Tres cuartos'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
 }

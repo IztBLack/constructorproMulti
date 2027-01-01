@@ -52,6 +52,7 @@ Usa estos antes de armar algo a mano. Si falta uno, se crea aquí, no dentro de 
 |---|---|
 | `GrupoLista` | Un grupo con título ("Tu empresa") y una tarjeta con filas separadas por divisores sangrados. La forma estándar de cualquier lista de opciones. |
 | `FilaLista` | Fila de 64 dp: `MosaicoIcono` + título + subtítulo + **valor a la derecha** (máx. 120 dp; se parte si es largo) + chevron. `peligro: true` la pinta en rojo. `etiquetaValor` dice el valor completo a TalkBack ("9 puestos"). Acepta `trailing` (un `Switch` o un `AppBadge`) y `debajo` (fichas). |
+| `FilaSemana` (`fila_semana.dart`) | **La semana de una persona en el teléfono**: ícono, nombre, detalle, los siete días chicos y el total a la derecha; al tocarla salen los días en botones grandes. Debajo de 600 dp (`anchoMinimoTablaSemana`) reemplaza a la tabla; en tableta y web sigue la tabla. Los estados cambian de forma además de color (relleno, contorno, tachado). |
 | `MosaicoIcono` | Ícono de 20 dp en un cuadro de 36 dp con fondo suave del tono. Identifica la fila de un vistazo. |
 | `margenesDeLista(context, ancho)` | Márgenes de una pantalla de lista: 16 dp en teléfono; en tableta centra el contenido a 720 dp **sin achicar la zona de scroll**. Úsalo como `padding` del `ListView` dentro de un `LayoutBuilder`. |
 | `AppCard` | Contenedor con borde tenue; con `onTap` la onda queda recortada. |
@@ -126,6 +127,8 @@ Título de grupo (labelLarge, textMuted)
 - Probar con texto grande (1.3×): nada se corta; si una fila no cabe, el valor baja de renglón.
 
 ## 7. Tableta
+**Tablas:** solo desde 600 dp. En el teléfono, una lista (`FilaSemana`, `FilaLista`): una tabla que se desliza de lado esconde justo el total.
+
 Desde 600 dp: contenido con `maxWidth` 720 centrado (las listas no se estiran a 800+ dp). Rail lateral y maestro-detalle: Fase C de la auditoría.
 
 ## 8. Lista para cada pantalla nueva o tocada
