@@ -1542,9 +1542,17 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
     List<Partida> partidasObra = const [];
     String? partidaId;
     if (tipo == 'SALIDA') {
-      cot = await ref.read(cotizacionDeObraProvider(_obraId).future);
+      // Directo al repositorio: nadie escucha aquí estos providers, y Riverpod
+      // pausa un stream sin oyentes. Su `.future` no terminaba nunca y el botón
+      // no hacía nada en las obras con cotización.
+      cot = await ref
+          .read(cotizacionRepositoryProvider)
+          .cotizacionDeObra(_obraId);
       if (cot != null) {
-        partidasObra = await ref.read(partidasDeCotizacionProvider(cot.id).future);
+        partidasObra = await ref
+            .read(partidaRepositoryProvider)
+            .watchDeCotizacion(cot.id)
+            .first;
       }
     }
     if (!mounted) return;

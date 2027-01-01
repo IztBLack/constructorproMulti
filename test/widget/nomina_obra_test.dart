@@ -10,6 +10,7 @@ import 'package:constructorpro/core/sync/rol_provider.dart';
 import 'package:constructorpro/core/theme/app_theme.dart';
 import 'package:constructorpro/data/providers.dart';
 import 'package:constructorpro/data/repositories.dart';
+import 'package:constructorpro/core/pdf/textos_finales.dart';
 import 'package:constructorpro/presentation/common/fila_semana.dart';
 import 'package:constructorpro/presentation/obras/obra_detail_screen.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
@@ -24,6 +25,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Modulos extends ModulosNotifier {
   @override
   ModulosActivos build() => ModulosActivos.porDefecto;
+}
+
+class _SinTextos extends TextosPdfNotifier {
+  @override
+  Map<TipoDocumento, String> build() => const {};
 }
 
 /// La pestaña Nómina paga el sueldo PERSONAL de cada quien. Ana gana 500 al
@@ -217,6 +223,48 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       expect(find.text('Tres cuartos'), findsOneWidget);
       expect(t.takeException(), isNull);
+    });
+  }
+
+  for (final cuantas in [0, 1, 2]) {
+    prueba('«Salida» abre y guarda con $cuantas cotizaciones en la obra',
+        (t) async {
+      await t.runAsync(() async {
+        for (var i = 0; i < cuantas; i++) {
+          await db.into(db.cotizaciones).insert(CotizacionesCompanion.insert(
+              id: 'c$i', nombreProyecto: 'Casa $i', cliente: '', fecha: 0,
+              obraId: const Value(o1)));
+          await db.into(db.secciones).insert(SeccionesCompanion.insert(
+              id: 's$i', cotizacionId: 'c$i', nombre: 'Muros'));
+          await db.into(db.partidas).insert(PartidasCompanion.insert(
+              id: 'p$i', seccionId: 's$i', descripcion: 'Muro de block',
+              unidad: const Value('M2'), cantidad: 10, precioUnitario: 250));
+        }
+      });
+      await t.pumpWidget(montar(
+          pestana: PestanaObra.caja,
+          extra: [textosPdfProvider.overrideWith(_SinTextos.new)]));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Salida'));
+      for (var i = 0; i < 15; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(t.takeException(), isNull);
+      expect(find.text('Nueva salida'), findsOneWidget);
+      expect(find.text('Ligar a partida (opcional)'),
+          cuantas == 0 ? findsNothing : findsOneWidget);
+
+      await t.enterText(
+          find.widgetWithText(TextFormField, 'Concepto o categoría'), 'Cemento');
+      await t.enterText(find.widgetWithText(TextFormField, 'Monto'), '350');
+      await t.ensureVisible(find.text('Guardar salida'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Guardar salida'));
+      await t.pumpAndSettle();
+      final movs = (await t.runAsync(() => db.select(db.movimientos).get()))!;
+      expect(movs.map((m) => (m.tipo, m.monto)), [('SALIDA', 350.0)]);
     });
   }
 }

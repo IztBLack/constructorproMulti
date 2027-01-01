@@ -137,7 +137,9 @@ mixin AbrirDesdeInicio<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// Para dinero (gasto) y para lo que queda escrito (bitácora, notas) es
   /// mejor preguntar que adivinar.
   Future<Obra?> _obraPara(EnlaceInicio enlace) async {
-    final obras = await ref.read(obrasProvider.future);
+    // `.first` y no `obrasProvider.future`: sin nadie escuchando la lista, ese
+    // futuro no termina.
+    final obras = await ref.read(obraRepositoryProvider).watchAll().first;
     if (!mounted) return null;
     if (enlace.obraId != null) {
       final o = obras.where((o) => o.id == enlace.obraId).firstOrNull;
