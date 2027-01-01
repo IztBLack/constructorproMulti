@@ -14,6 +14,7 @@
 /// - tipo_pago === 'DESTAJO': totalPagar = Σ(destajos.monto)
 /// - totalNomina = Σ totalPagar de todos los colaboradores
 
+import { aCentavos } from './dinero';
 import type { Asistencia, Colaborador, Destajo, Puesto } from './types';
 import { partesTz, medianocheMx, sumarDiasCalendario, DIA_MS } from './tz';
 
@@ -84,7 +85,7 @@ export function calcularNomina(params: {
       const sumFracciones = asistencias
         .filter((a) => a.colaborador_id === worker.id)
         .reduce((acc, a) => acc + a.fraccion, 0);
-      const totalPagar = sumFracciones * salarioDia;
+      const totalPagar = aCentavos(sumFracciones * salarioDia);
       totalDia += totalPagar;
       items.push({
         colaborador: worker,

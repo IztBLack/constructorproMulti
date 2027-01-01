@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import '../../domain/logic/dinero.dart';
 import '../pdf_preview_screen.dart';
 import '../../core/storage/app_paths.dart';
 import 'package:pdfx/pdfx.dart';
@@ -342,7 +343,7 @@ class _State extends ConsumerState<CotizacionDetailScreen>
                           ...secciones.map((s) {
                           final pts = partidas.where((p) => p.seccionId == s.id).toList();
                           final subtotal =
-                              pts.fold<double>(0, (a, p) => a + p.cantidad * p.precioUnitario);
+                              pts.fold<double>(0, (a, p) => a + importePartida(p.cantidad, p.precioUnitario));
                           final aportadoSec = pts.fold<double>(
                               0, (a, p) => a + (aportadoPorPartida[p.id] ?? 0));
                           final pctSec = subtotal > 0 ? aportadoSec / subtotal * 100 : 0;
@@ -354,7 +355,7 @@ class _State extends ConsumerState<CotizacionDetailScreen>
                             childrenPadding: const EdgeInsets.only(bottom: 8),
                             children: [
                               ...pts.map((p) {
-                                final total = p.cantidad * p.precioUnitario;
+                                final total = importePartida(p.cantidad, p.precioUnitario);
                                 final aportado = aportadoPorPartida[p.id] ?? 0;
                                 final pct = total > 0 ? aportado / total * 100 : 0;
                                 return ListTile(

@@ -42,10 +42,10 @@ describe('el sueldo capturado', () => {
   test('deriva el diario con la única fórmula del proyecto', () => {
     // 3,600 / 6 = 600 exacto.
     expect(salarioDiarioDesdePeriodo(3600, 'SEMANAL', 6)).toBe(600);
-    // 3,500 / 6 = 583.333… → 583.33, el caso que destapa todo lo demás.
-    expect(salarioDiarioDesdePeriodo(3500, 'SEMANAL', 6)).toBe(583.33);
+    // 3,500 / 6 = 583.333…: se guarda completo para que seis días den 3,500.
+    expect(salarioDiarioDesdePeriodo(3500, 'SEMANAL', 6)).toBe(3500 / 6);
     // Base anualizada: 52 semanas → 24 quincenas y 12 meses.
-    expect(salarioDiarioDesdePeriodo(7600, 'QUINCENAL', 5)).toBe(701.54);
+    expect(salarioDiarioDesdePeriodo(7600, 'QUINCENAL', 5)).toBeCloseTo(701.54, 2);
     expect(salarioDiarioDesdePeriodo(15600, 'MENSUAL', 6)).toBe(600);
   });
 

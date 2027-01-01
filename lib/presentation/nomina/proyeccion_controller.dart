@@ -860,10 +860,12 @@ final proyeccionVistaProvider = Provider<ProyeccionVista>((ref) {
     obraFiltro: obraFiltro,
   );
 
-  // Candidatos: los que caben en el filtro de obra y no están ya adentro.
+  // Candidatos: los dados de alta que caben en el filtro de obra y no están ya
+  // adentro. Quien se dio de baja estando adentro se queda: puede tener días
+  // capturados que hay que pagarle.
   final dentro = estado.participantes.toSet();
   final candidatos = colabs.where((c) {
-    if (dentro.contains(c.id)) return false;
+    if (!c.activo || dentro.contains(c.id)) return false;
     if (obraFiltro == null) return true;
     return obraPorColaborador[c.id] == obraFiltro;
   }).toList()
@@ -904,6 +906,7 @@ final participantesSugeridosProvider = Provider<List<String>>((ref) {
       const <String, int>{};
 
   final lista = colabs.where((c) {
+    if (!c.activo) return false;
     final obra = ultimaObra[c.id];
     if (obra == null || !obra.activa) return false;
     return obraFiltro == null || obra.id == obraFiltro;

@@ -1,5 +1,6 @@
 'use client';
 
+import { importePartida, sumaPartidas } from '@/lib/data/dinero';
 import { useOptimistic, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -122,7 +123,7 @@ export function SeccionCard({
   }
 
   const siguienteOrden = partidasOptimistas.length;
-  const subtotalSeccion = partidasOptimistas.reduce((acc, p) => acc + p.cantidad * p.precio_unitario, 0);
+  const subtotalSeccion = sumaPartidas(partidasOptimistas);
   const aportadoSec = partidasOptimistas.reduce((acc, p) => acc + (aportado[p.id] ?? 0), 0);
 
   return (
@@ -221,7 +222,7 @@ export function SeccionCard({
                     {(aportado[p.id] ?? 0) > 0 && (
                       <span className="mt-0.5 block text-xs text-neutral-400">
                         aportado {formatCurrency(aportado[p.id])} (
-                        {pctAportado(aportado[p.id], p.cantidad * p.precio_unitario)}%)
+                        {pctAportado(aportado[p.id], importePartida(p))}%)
                       </span>
                     )}
                   </Td>
@@ -229,7 +230,7 @@ export function SeccionCard({
                   <Td>{p.unidad || '—'}</Td>
                   <Td className="text-right tabular-nums">{formatCurrency(p.precio_unitario)}</Td>
                   <Td className="text-right font-medium tabular-nums text-neutral-900">
-                    {formatCurrency(p.cantidad * p.precio_unitario)}
+                    {formatCurrency(importePartida(p))}
                   </Td>
                   <Td className="text-right">
                     <div className="flex items-center justify-end gap-2">

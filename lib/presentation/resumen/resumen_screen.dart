@@ -21,6 +21,7 @@ import '../common/app_card.dart';
 import '../common/empty_state_view.dart';
 import '../common/error_state_view.dart';
 import '../common/sync_status_action.dart';
+import '../common/fila_cifras.dart';
 import '../common/money_text.dart';
 import '../common/section_header.dart';
 import '../nomina/proyeccion_screen.dart';
@@ -252,7 +253,7 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
                     Text('Flujo de caja · $_periodoLabel',
                         style: textTheme.titleSmall),
                     const SizedBox(height: 16),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                    FilaCifras(children: [
                       _kpi('Ingresos', global.totalEntradas, colores.success),
                       _kpi('Egresos', global.totalSalidas, colores.danger),
                       _kpi('Saldo', global.saldo, colores.montoTone(global.saldo)),

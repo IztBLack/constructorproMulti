@@ -49,7 +49,9 @@ PeriodoPago periodoPagoFromCode(String? code) => switch (code) {
       _ => PeriodoPago.mensual,
     };
 
-/// Salario diario (redondeado a centavos) derivado del sueldo del periodo.
+/// Salario diario derivado del sueldo del periodo, SIN redondear: 2,000 entre 6
+/// son 333.3333…; a centavos, seis días pagaban 1,999.98. Se redondea al
+/// enseñarlo y al sumar la raya de la persona (ver `dinero.dart`).
 /// Devuelve null si no hay monto válido (> 0).
 double? salarioDiarioDesdePeriodo(
   double? montoPeriodo,
@@ -59,5 +61,20 @@ double? salarioDiarioDesdePeriodo(
   if (montoPeriodo == null || !(montoPeriodo > 0)) return null;
   final dias = periodo.diasDelPeriodo(diasSemana);
   if (!(dias > 0)) return null;
-  return (montoPeriodo / dias * 100).roundToDouble() / 100;
+  return montoPeriodo / dias;
+}
+
+/// El diario con el que se paga a quien ya está dado de alta.
+///
+/// Las fichas guardadas antes traen el diario redondeado a centavos: si [guardado]
+/// es justo ese redondeo, se usa el exacto. Cualquier otro valor se respeta.
+double? salarioDiarioVigente({
+  required double? guardado,
+  required double? montoPeriodo,
+  required PeriodoPago periodo,
+  required int diasSemana,
+}) {
+  final exacto = salarioDiarioDesdePeriodo(montoPeriodo, periodo, diasSemana);
+  if (guardado == null || exacto == null) return guardado;
+  return (exacto - guardado).abs() < 0.0051 ? exacto : guardado;
 }

@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'dinero.dart';
 import 'nomina_calculator.dart';
 import 'redondeo.dart';
 import 'salario_periodo.dart';
@@ -785,7 +786,7 @@ class ProyeccionEstado {
       colaboradorId,
       SueldoProyectado(
         periodo: PeriodoPago.semanal,
-        monto: salario * dias,
+        monto: aCentavos(salario * dias),
         diasSemana: dias,
       ),
     );

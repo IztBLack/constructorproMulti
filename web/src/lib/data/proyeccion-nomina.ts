@@ -19,6 +19,7 @@
 ///     no para adivinarla.
 
 
+import { aCentavos } from './dinero';
 import { calcularNomina } from './nomina-calculo';
 import type { Asistencia, Colaborador, Destajo, PeriodoPago, Puesto } from './types';
 import { salarioDiarioDesdePeriodo } from './salario';
@@ -768,8 +769,12 @@ export function calcularProyeccion(params: {
       }
     }
 
-    const baseCapturada = esDia ? fraccionReal * salarioDia : 0;
-    const baseProyectada = esDia ? diasProyectados * salarioDia : 0;
+    // Lo proyectado es lo que falta para la raya: así las dos partes suman justo
+    // lo que pagaría la nómina, sin centavos de más.
+    const baseCapturada = esDia ? aCentavos(fraccionReal * salarioDia) : 0;
+    const baseProyectada = esDia
+      ? aCentavos(aCentavos((fraccionReal + diasProyectados) * salarioDia) - baseCapturada)
+      : 0;
     const destajo = esDia ? 0 : item?.totalPagar ?? 0;
     const destajoCapturado = esDia ? 0 : destajoRealPorColab.get(c.id) ?? 0;
     const ajustes = ajustePorColab.get(c.id) ?? 0;

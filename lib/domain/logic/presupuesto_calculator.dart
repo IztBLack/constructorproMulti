@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'dinero.dart';
 
 /// Totales de un presupuesto/cotización.
 class PresupuestoTotales {
@@ -41,11 +42,15 @@ class PresupuestoCalculator {
     double descuentoPorcentaje = 0.0,
     double totalPagado = 0.0,
   }) {
-    final subtotal = partidas.fold<double>(0.0, (acc, p) => acc + p.total);
-    final descuento = subtotal * (acotarDescuento(descuentoPorcentaje) / 100.0);
-    final base = subtotal - descuento;
-    final iva = ivaEnabled ? base * (ivaPercentage / 100.0) : 0.0;
-    final total = base + iva;
+    // Cada cifra al centavo, para que sumen lo que se lee en pantalla y en el
+    // PDF. Espejo de `desglosar` (web/src/lib/data/dinero.ts).
+    final subtotal =
+        aCentavos(partidas.fold<double>(0.0, (acc, p) => acc + p.total));
+    final descuento =
+        aCentavos(subtotal * (acotarDescuento(descuentoPorcentaje) / 100.0));
+    final base = aCentavos(subtotal - descuento);
+    final iva = ivaEnabled ? aCentavos(base * (ivaPercentage / 100.0)) : 0.0;
+    final total = aCentavos(base + iva);
     return PresupuestoTotales(
       subtotal: subtotal,
       descuento: descuento,

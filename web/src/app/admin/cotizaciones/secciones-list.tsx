@@ -1,5 +1,6 @@
 'use client';
 
+import { sumaPartidas } from '@/lib/data/dinero';
 import { Ayuda } from '@/components/guia/ayuda';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -45,10 +46,7 @@ export function SeccionesList({
   const clavesExistentes = secciones
     .flatMap((s) => s.partidas.map((p) => p.clave ?? ''))
     .filter((c) => c.length > 0);
-  const totalCorriente = secciones.reduce(
-    (acc, s) => acc + s.partidas.reduce((sum, p) => sum + p.cantidad * p.precio_unitario, 0),
-    0,
-  );
+  const totalCorriente = sumaPartidas(secciones.flatMap((s) => s.partidas));
 
   return (
     <section className="space-y-4">

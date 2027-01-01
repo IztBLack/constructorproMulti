@@ -6,7 +6,9 @@ import '../../core/format/format.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/sync/rol_provider.dart' show puedeEditarSueldosProvider;
 import '../../data/providers.dart';
+import '../../domain/logic/dinero.dart';
 import '../../domain/logic/proyeccion_nomina.dart';
+import '../../domain/mappers.dart';
 import '../common/app_snackbar.dart';
 import 'proyeccion_controller.dart';
 import 'sueldo_editor.dart';
@@ -120,7 +122,7 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
   double _diarioActual(db.Colaborador c) {
     final sueldos = ref.read(sueldosPorColaboradorProvider).asData?.value ??
         const <String, db.ColaboradorSueldoRow>{};
-    return sueldos[c.id]?.salarioPersonalizado ??
+    return diarioDeFicha(sueldos[c.id]) ??
         _puestoPorId[c.puestoId]?.salarioDiaDefault ??
         0;
   }
@@ -160,7 +162,7 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
       final delGrupo = _sueldoPorPuesto[c.puestoId];
       final diario = delGrupo?.salarioDia ?? _diarioActual(c);
       final dias = delGrupo?.diasSemana ?? _diasSemanaDe(c.id);
-      total += diario * dias;
+      total += aCentavos(diario * dias);
     }
     return total;
   }
@@ -170,7 +172,7 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     for (final r in _plazas) {
       final s = r.sueldo;
       if (s == null || !r.valida) continue;
-      total += (s.salarioDia ?? 0) * s.diasSemana * r.cantidad;
+      total += aCentavos((s.salarioDia ?? 0) * s.diasSemana) * r.cantidad;
     }
     return total;
   }
@@ -726,7 +728,8 @@ class _AgregarMasivoState extends ConsumerState<_AgregarMasivo>
     final r = _plazas[i];
     final sueldo = r.sueldo;
     final diario = sueldo?.salarioDia ?? 0;
-    final semanal = diario * (sueldo?.diasSemana ?? 0) * r.cantidad;
+    final semanal =
+        aCentavos(diario * (sueldo?.diasSemana ?? 0)) * r.cantidad;
 
     return Container(
       // Por identidad y no por índice: al quitar un renglón, los campos del

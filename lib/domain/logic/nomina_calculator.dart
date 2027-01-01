@@ -1,4 +1,5 @@
 import '../models/models.dart';
+import 'dinero.dart';
 
 /// Resultado del cálculo de nómina por colaborador.
 class NominaItem {
@@ -38,7 +39,7 @@ class NominaSummary {
 /// Reglas (contrato):
 /// - Semana lunes→domingo.
 /// - salarioDia = salarioPersonalizado ?? puesto.salarioDiaDefault ?? 0.0
-/// - DIA: totalPagar = Σ(fracciones) × salarioDia
+/// - DIA: totalPagar = Σ(fracciones) × salarioDia, al centavo
 /// - DESTAJO: totalPagar = Σ(montos de destajos)
 /// - totalNomina = totalDia + totalDestajo
 class NominaCalculator {
@@ -66,7 +67,7 @@ class NominaCalculator {
         final sumFracciones = asistencias
             .where((a) => a.colaboradorId == worker.id)
             .fold<double>(0.0, (acc, a) => acc + a.fraccion);
-        final totalPagar = sumFracciones * salarioDia;
+        final totalPagar = aCentavos(sumFracciones * salarioDia);
         totalDia += totalPagar;
         items.add(NominaItem(
           colaborador: worker,

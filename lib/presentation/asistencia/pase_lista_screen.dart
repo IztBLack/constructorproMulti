@@ -181,12 +181,15 @@ class _ObraPaseLista extends ConsumerWidget {
       final cuadrilla = cid == null
           ? null
           : cuadrillaPorColab.values.firstWhere((q) => q.id == cid);
-      // Encabezado de grupo (solo si hay cuadrilla) con acción "marcar todos".
-      if (cuadrilla != null) {
+      // Encabezado de grupo con acción "marcar todos". Los que no tienen
+      // cuadrilla llevan el suyo si hay cuadrillas arriba: sin él parecen de la
+      // última. Si nadie tiene cuadrilla no hay nada que separar.
+      if (cuadrilla != null || claves.length > 1) {
         children.add(_CuadrillaHeader(
-          nombre: cuadrilla.nombre,
-          especialidad: especialidadLabel(cuadrilla.especialidad),
-          count: miembros.length,
+          titulo: cuadrilla == null
+              ? 'Sin cuadrilla'
+              : '${cuadrilla.nombre} · '
+                  '${especialidadLabel(cuadrilla.especialidad)}',
           onMarcarTodos: () => _marcarTodosCompleto(
             context,
             ref,
@@ -384,15 +387,11 @@ class _ObraPaseLista extends ConsumerWidget {
 /// nombre completo.
 class _CuadrillaHeader extends StatelessWidget {
   const _CuadrillaHeader({
-    required this.nombre,
-    required this.especialidad,
-    required this.count,
+    required this.titulo,
     required this.onMarcarTodos,
   });
 
-  final String nombre;
-  final String especialidad;
-  final int count;
+  final String titulo;
   final Future<void> Function() onMarcarTodos;
 
   @override
@@ -406,7 +405,7 @@ class _CuadrillaHeader extends StatelessWidget {
           Icon(Icons.groups, size: 18, color: scheme.primary),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('$nombre · $especialidad',
+            child: Text(titulo,
                 style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
           Tooltip(

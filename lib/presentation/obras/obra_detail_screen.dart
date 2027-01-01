@@ -39,6 +39,7 @@ import '../common/insignia_sync.dart';
 import '../common/lista_agrupada.dart';
 import '../common/confirm_dialog.dart';
 import '../common/error_state_view.dart';
+import '../common/fila_cifras.dart';
 import '../common/money_text.dart';
 import '../common/section_header.dart';
 import '../common/selector_fraccion.dart';
@@ -1323,8 +1324,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
             children: [
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                child: FilaCifras(
                   children: [
                     _kpi('Entradas', resumen.totalEntradas, c.success),
                     _kpi('Salidas', resumen.totalSalidas, c.danger),
@@ -1946,8 +1946,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
             Text('Presupuesto de obra',
                 style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+            FilaCifras(
               children: [
                 _kpi('Costo total', costo, cs.onSurface),
                 _kpi('Recibido', e.recibido, c.success),
