@@ -18,6 +18,16 @@ void main() {
     expect(r.saldoRestante, closeTo(1740.0, 1e-9));
   });
 
+  test('el descuento se acota entre 0 y 100 %', () {
+    final alto = calc.calcular(
+        partidas: partidas, ivaEnabled: true, descuentoPorcentaje: 150);
+    expect(alto.descuento, 1500.0);
+    expect(alto.total, 0.0);
+    final negativo = calc.calcular(
+        partidas: partidas, ivaEnabled: false, descuentoPorcentaje: -20);
+    expect(negativo.total, 1500.0);
+  });
+
   test('sin IVA', () {
     final r = calc.calcular(partidas: partidas, ivaEnabled: false);
     expect(r.iva, 0.0);

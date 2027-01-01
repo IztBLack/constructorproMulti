@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/db/app_database.dart';
 import '../domain/cotizacion_titulo.dart';
+import '../domain/logic/presupuesto_calculator.dart';
 import '../domain/unicos.dart';
 
 const _uuid = Uuid();
@@ -115,7 +116,8 @@ class CotizacionRepository {
       for (final r in rows) {
         final cot = r.readTable(db.cotizaciones);
         iva[cot.id] = cot.ivaEnabled;
-        descuento[cot.id] = cot.descuento;
+        descuento[cot.id] =
+            PresupuestoCalculator.acotarDescuento(cot.descuento);
         final p = r.readTableOrNull(db.partidas);
         if (p != null) {
           subtotal[cot.id] =

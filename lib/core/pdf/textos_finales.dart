@@ -50,7 +50,7 @@ String textoIntegrado(TipoDocumento tipo, ContextoTextoFinal ctx) {
   switch (tipo) {
     case TipoDocumento.cotizacion:
       final iva = ctx.ivaEnabled
-          ? ' Los precios incluyen IVA (${_pct(ctx.ivaPct)}%).'
+          ? ' Los precios no incluyen IVA; el ${_pct(ctx.ivaPct)}% se suma en el total.'
           : ' Los precios no incluyen IVA.';
       return 'Esta cotización tiene una vigencia de 30 días naturales a partir '
           'de la fecha de emisión. Los precios están expresados en pesos '

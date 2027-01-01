@@ -94,7 +94,8 @@ class _Guardadas extends ConsumerWidget {
 
     return ListView(
       controller: scroll,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+      padding: EdgeInsets.fromLTRB(
+          16, 0, 16, 28 + MediaQuery.paddingOf(context).bottom),
       children: [
         Text('Proyecciones guardadas', style: t.titleLarge),
         Text(

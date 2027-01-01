@@ -14,7 +14,7 @@ describe('textoIntegrado', () => {
   test('la cotización conserva palabra por palabra el texto que ya se imprimía', () => {
     expect(textoIntegrado('cotizacion', ctx)).toBe(
       'Esta cotización tiene una vigencia de 30 días naturales a partir de la fecha de emisión. ' +
-        'Los precios están expresados en pesos mexicanos (MXN). Los precios incluyen IVA (16%). ' +
+        'Los precios están expresados en pesos mexicanos (MXN). Los precios no incluyen IVA; el 16% se suma en el total. ' +
         'Para consultas o aclaraciones comuníquese con ConstructorPro.',
     );
   });
@@ -23,14 +23,14 @@ describe('textoIntegrado', () => {
     const con = textoIntegrado('cotizacion', ctx);
     const sin = textoIntegrado('cotizacion', { ...ctx, ivaEnabled: false });
     expect(sin).toContain('Los precios no incluyen IVA.');
-    expect(sin).not.toContain('incluyen IVA (16%)');
+    expect(sin).not.toContain('se suma en el total');
     expect(sin.replace('Los precios no incluyen IVA.', '')).toBe(
-      con.replace('Los precios incluyen IVA (16%).', ''),
+      con.replace('Los precios no incluyen IVA; el 16% se suma en el total.', ''),
     );
   });
 
   test('respeta la tasa de la cotización, no un 16 fijo', () => {
-    expect(textoIntegrado('cotizacion', { ...ctx, ivaPct: 8 })).toContain('IVA (8%)');
+    expect(textoIntegrado('cotizacion', { ...ctx, ivaPct: 8 })).toContain('el 8% se suma en el total');
   });
 
   test('la nota nombra a las dos partes del trato', () => {

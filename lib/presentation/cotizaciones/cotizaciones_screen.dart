@@ -326,6 +326,13 @@ class _CotizacionesScreenState extends ConsumerState<CotizacionesScreen> {
               suffixText: '%',
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) return null;
+              final n = leerNumero(v);
+              return n == null || n < 0 || n > 100
+                  ? 'Escribe un número entre 0 y 100.'
+                  : null;
+            },
           ),
         ],
         onGuardar: () async {

@@ -33,11 +33,16 @@ Future<void> mostrarAgregarMasivo(BuildContext context) => showModalBottomSheet(
       isScrollControlled: true,
       showDragHandle: true,
       useSafeArea: true,
-      builder: (_) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.85,
-        maxChildSize: 0.95,
-        builder: (_, scroll) => _AgregarMasivo(scroll: scroll),
+      // La hoja se encoge al abrir el teclado: si no, tapa el sueldo que se
+      // está escribiendo y el botón «Agregar».
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.85,
+          maxChildSize: 0.95,
+          builder: (_, scroll) => _AgregarMasivo(scroll: scroll),
+        ),
       ),
     );
 

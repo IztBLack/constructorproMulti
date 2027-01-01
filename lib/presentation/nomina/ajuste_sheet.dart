@@ -88,8 +88,10 @@ Future<void> mostrarAjusteSheet(
     isScrollControlled: true,
     showDragHandle: true,
     builder: (ctx) => Padding(
-      // El teclado no debe tapar el campo de monto.
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+      // Ni el teclado ni los botones de Android deben tapar la hoja.
+      padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom +
+              MediaQuery.paddingOf(ctx).bottom),
       child: _AjusteForm(
         destino: destino,
         destinoId: destinoId,

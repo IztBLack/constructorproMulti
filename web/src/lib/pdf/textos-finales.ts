@@ -80,7 +80,7 @@ export function textoIntegrado(tipo: TipoDocumento, ctx: ContextoTextoFinal): st
   switch (tipo) {
     case 'cotizacion': {
       const iva = ctx.ivaEnabled
-        ? ` Los precios incluyen IVA (${ctx.ivaPct ?? 16}%).`
+        ? ` Los precios no incluyen IVA; el ${ctx.ivaPct ?? 16}% se suma en el total.`
         : ' Los precios no incluyen IVA.';
       return (
         'Esta cotización tiene una vigencia de 30 días naturales a partir de la fecha de emisión. ' +

@@ -36,7 +36,7 @@ describe('párrafo final del documento', () => {
     expect(html).toContain(
       'Esta cotización tiene una vigencia de 30 días naturales a partir de la fecha de emisión.',
     );
-    expect(html).toContain('Los precios incluyen IVA (16%).');
+    expect(html).toContain('Los precios no incluyen IVA; el 16% se suma en el total.');
   });
 
   test('el texto general de la empresa reemplaza al de siempre', () => {
@@ -61,7 +61,7 @@ describe('párrafo final del documento', () => {
       nombreEmpresa: 'ConstructorPro',
       pdf: PDF_CONFIG_POR_DEFECTO,
     });
-    expect(html).toContain('Los precios incluyen IVA (8%).');
+    expect(html).toContain('Los precios no incluyen IVA; el 8% se suma en el total.');
   });
 
   test('un texto propio se escapa: no puede inyectar HTML en el documento', () => {

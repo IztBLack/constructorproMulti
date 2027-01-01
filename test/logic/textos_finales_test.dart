@@ -22,7 +22,7 @@ void main() {
         textoIntegrado(TipoDocumento.cotizacion, ctx),
         'Esta cotización tiene una vigencia de 30 días naturales a partir de la '
         'fecha de emisión. Los precios están expresados en pesos mexicanos (MXN). '
-        'Los precios incluyen IVA (16%). Para consultas o aclaraciones '
+        'Los precios no incluyen IVA; el 16% se suma en el total. Para consultas o aclaraciones '
         'comuníquese con ConstructorPro.',
       );
     });
@@ -33,7 +33,7 @@ void main() {
         const ContextoTextoFinal(nombreEmpresa: 'ConstructorPro'),
       );
       expect(sin, contains('Los precios no incluyen IVA.'));
-      expect(sin, isNot(contains('incluyen IVA (16%)')));
+      expect(sin, isNot(contains('se suma en el total')));
     });
 
     test('el porcentaje entero se imprime sin decimales', () {
@@ -47,7 +47,7 @@ void main() {
             ivaPct: 8,
           ),
         ),
-        contains('IVA (8%)'),
+        contains('el 8% se suma en el total'),
       );
     });
 

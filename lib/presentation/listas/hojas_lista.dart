@@ -26,7 +26,8 @@ Future<T?> _hoja<T>(BuildContext context, Widget Function(BuildContext) build) =
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          padding: EdgeInsets.fromLTRB(
+              16, 0, 16, 16 + MediaQuery.paddingOf(ctx).bottom),
           child: build(ctx),
         ),
       ),

@@ -66,6 +66,9 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackEn(
   messenger.hideCurrentSnackBar();
   return messenger.showSnackBar(
     SnackBar(
+      // Flutter deja fijo todo aviso con acción: sin esto, «Deshacer» no se
+      // quita nunca y `duration` se ignora.
+      persist: false,
       // Con «Deshacer», 8 s: con guantes cuesta atinarle (DISENO_MOVIL §3).
       duration: duracion ??
           (onUndo != null ? const Duration(seconds: 8) : const Duration(seconds: 4)),

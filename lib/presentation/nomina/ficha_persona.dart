@@ -33,12 +33,16 @@ Future<void> mostrarFichaPersona(BuildContext context, String colaboradorId) {
     isScrollControlled: true,
     showDragHandle: true,
     useSafeArea: true,
-    builder: (ctx) => DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.8,
-      maxChildSize: 0.95,
-      builder: (_, scroll) =>
-          _FichaPersona(colaboradorId: colaboradorId, scroll: scroll),
+    // Se encoge con el teclado para no tapar el campo que se escribe.
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.8,
+        maxChildSize: 0.95,
+        builder: (_, scroll) =>
+            _FichaPersona(colaboradorId: colaboradorId, scroll: scroll),
+      ),
     ),
   );
 }
@@ -114,7 +118,8 @@ class _FichaPersonaState extends ConsumerState<_FichaPersona> {
 
     return ListView(
       controller: widget.scroll,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: EdgeInsets.fromLTRB(
+          16, 0, 16, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
         Text(renglon.colaborador.nombre, style: t.titleLarge),
         Text(subtitulo, style: t.bodySmall?.copyWith(color: c.textMuted)),

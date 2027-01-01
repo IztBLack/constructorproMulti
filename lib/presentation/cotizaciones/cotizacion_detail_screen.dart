@@ -326,8 +326,12 @@ class _State extends ConsumerState<CotizacionDetailScreen>
 
           return Column(
             children: [
+              // El botón flota sobre la LISTA y no sobre la pantalla entera:
+              // como FAB del Scaffold tapaba los importes de la barra de
+              // totales.
               Expanded(
-                child: ListView(
+                child: Stack(children: [
+                  ListView(
                         children: [
                           if (secciones.isEmpty)
                             const EmptyStateView(
@@ -415,21 +419,27 @@ class _State extends ConsumerState<CotizacionDetailScreen>
                           const SizedBox(height: 80),
                         ],
                       ),
+                  // Las tres pestañas del TabBarView existen a la vez, así que
+                  // sus FAB coexisten: sin un heroTag propio comparten el tag
+                  // por defecto y Flutter lanza "multiple heroes share the same
+                  // tag" en cada transición. Mismo arreglo que en
+                  // obra_detail_screen.
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: FloatingActionButton.extended(
+                      heroTag: 'fabSeccion',
+                      onPressed: () => _seccionDialog(null),
+                      icon: const Icon(Icons.create_new_folder),
+                      label: const Text('Sección'),
+                    ),
+                  ),
+                ]),
               ),
               _totalesBar(totales),
             ],
           );
         },
-      ),
-      // Las tres pestañas del TabBarView existen a la vez, así que sus FAB
-      // coexisten: sin un heroTag propio comparten el tag por defecto y Flutter
-      // lanza "multiple heroes share the same tag" en cada transición. Mismo
-      // arreglo que en obra_detail_screen.
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fabSeccion',
-        onPressed: () => _seccionDialog(null),
-        icon: const Icon(Icons.create_new_folder),
-        label: const Text('Sección'),
       ),
     );
   }
@@ -470,11 +480,13 @@ class _State extends ConsumerState<CotizacionDetailScreen>
     return Container(
       width: double.infinity,
       color: cs.surfaceContainerHighest,
-      padding: const EdgeInsets.all(16),
+      // Aire para la barra de Android: sin él, sus botones tapan el TOTAL.
+      padding: EdgeInsets.fromLTRB(
+          16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
       child: Column(children: [
         row('Subtotal', t.subtotal),
         if (t.descuento > 0)
-          row('Descuento (${widget.cotizacion.descuento.toStringAsFixed(0)}%)', -t.descuento),
+          row('Descuento (${PresupuestoCalculator.acotarDescuento(widget.cotizacion.descuento).toStringAsFixed(0)}%)', -t.descuento),
         if (_ivaEnabled)
           row('IVA (${widget.cotizacion.ivaPorcentaje.toStringAsFixed(0)}%)', t.iva),
         row('TOTAL', t.total, bold: true),
