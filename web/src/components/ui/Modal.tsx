@@ -30,12 +30,10 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
 
   /* Guardar el foco activo antes de abrir y devolverlo al cerrar */
   useEffect(() => {
-    if (open) {
-      previousFocusRef.current = document.activeElement as HTMLElement;
-    } else {
-      previousFocusRef.current?.focus();
-      previousFocusRef.current = null;
-    }
+    if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement;
+    // En la limpieza, para que también lo devuelva el modal que se desmonta.
+    return () => previousFocusRef.current?.focus();
   }, [open]);
 
   /* Bloquear scroll del body mientras el modal está abierto */
