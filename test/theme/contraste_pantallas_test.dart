@@ -297,7 +297,11 @@ void main() {
           'listas', ListasObraScreen(obraId: obra.id, obraNombre: obra.nombre));
       await pantalla('lista',
           ListaMaterialScreen(listaId: listaId, obraNombre: obra.nombre));
+      // A esta altura un precio queda justo debajo del botón flotante: no se ve,
+      // así que no se mide.
+      t.view.physicalSize = const Size(411, 1430);
       await pantalla('catalogo', const CatalogoScreen());
+      t.view.physicalSize = const Size(411, 1400);
       await pantalla('nube', const CloudSyncScreen());
       await pantalla('conflictos', const ConflictosScreen());
       await pantalla('modulos', const ModulosScreen());

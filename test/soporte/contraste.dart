@@ -80,6 +80,18 @@ Future<({List<Medida> medidas, Uint8List png})> medirPantalla(
     if (o is RenderOffstage && o.offstage) return;
     // Hay una hoja o un diálogo encima: lo ya recorrido quedó detrás de su velo.
     if (o is RenderBlockSemantics && o.blocking) medidas.clear();
+    // Un botón flotante (o cualquier superficie opaca) tapa lo que ya se pintó
+    // debajo: ese texto no se ve y su «fondo» sería el botón.
+    final superficie = switch (o) {
+      RenderPhysicalShape(:final color) => color,
+      RenderPhysicalModel(:final color) => color,
+      _ => null,
+    };
+    if (superficie != null && superficie.a == 1 && opacidad == 1) {
+      final tapa = MatrixUtils.transformRect(
+          o.getTransformTo(caja), Offset.zero & (o as RenderBox).size);
+      medidas.removeWhere((m) => m.lugar.overlaps(tapa));
+    }
     if (o is RenderOpacity) opacidad *= o.opacity;
     if (o is RenderAnimatedOpacity) opacidad *= o.opacity.value;
     if (opacidad < 0.02) return;
