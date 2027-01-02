@@ -84,13 +84,10 @@ void main() {
     crudo = latin1.decode(bytes, allowInvalid: true);
   });
 
-  test('estampa la marca de agua difuminada aunque nadie la haya configurado',
-      () {
-    // Nueve capas corridas + el título del encabezado. El difuminado se hace
-    // apilando copias, así que si alguien lo cambia por una sola capa esto cae.
+  test('estampa la marca de agua aunque nadie la haya configurado', () {
+    // El título del encabezado y el del total, más la marca.
     expect(RegExp('PROYECCI').allMatches(contenido).length,
-        greaterThanOrEqualTo(9),
-        reason: 'deben quedar las 9 capas del halo');
+        greaterThanOrEqualTo(2));
 
     // El PDF se generó con la configuración por omisión, cuya marca de agua
     // está VACÍA — y aun así el documento la estampa. Ese es el punto: la
@@ -106,16 +103,13 @@ void main() {
   });
 
   test('la marca de agua es tenue y no tapa las cifras', () {
-    for (final alfa in ['0.02', '0.022', '0.055']) {
-      expect(crudo, contains('/ca $alfa'),
-          reason: 'la capa de opacidad $alfa debe existir');
-    }
+    expect(crudo, contains('/ca 0.05'));
     // Nada opaco: una marca de agua sólida haría ilegible la tabla.
     expect(RegExp(r'/ca (0\.[2-9]|1(\.0)?)\b').hasMatch(crudo), isFalse);
   });
 
   test('el aviso de «no es la nómina» también va en el cuerpo', () {
-    // Por si se imprime en blanco y negro y el halo se pierde.
+    // Por si se imprime en blanco y negro y la marca se pierde.
     //
     // Se buscan palabras SUELTAS porque el PDF dibuja cada una con su propia
     // orden de texto (`[(No)]TJ [(es)]TJ …`): la frase completa no aparece
@@ -131,7 +125,7 @@ void main() {
     // tabla de días un hueco se lee como «no trabajó».
     final fuera = <String>{};
     for (final linea in [
-      'X = capturado   ·   · = estimado   ·   F = falta capturada',
+      '½ ¾ 1 F P capturado estimado falta capturada',
       'Documento de planeación: cifras ESTIMADAS sobre la asistencia que '
           'se espera. No es la nómina pagada ni un comprobante.',
       'PROYECCIÓN',

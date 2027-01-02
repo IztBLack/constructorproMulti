@@ -17,8 +17,10 @@ class SelectorFraccion extends StatelessWidget {
     required this.nombre,
   });
 
-  /// La fracción marcada hoy (0 si no hay registro).
-  final double valor;
+  /// La fracción marcada hoy. Null si nadie lo ha marcado: no se prende ningún
+  /// botón, porque prender «Falta» diría que faltó alguien a quien todavía no se
+  /// le pasa lista.
+  final double? valor;
 
   final ValueChanged<double> onChanged;
 
@@ -45,7 +47,9 @@ class SelectorFraccion extends StatelessWidget {
     );
     return Semantics(
       container: true,
-      label: 'Pase de lista de $nombre',
+      label: valor == null
+          ? 'Pase de lista de $nombre, sin marcar'
+          : 'Pase de lista de $nombre',
       child: SegmentedButton<double>(
         showSelectedIcon: false,
         style: const ButtonStyle(
@@ -79,7 +83,8 @@ class SelectorFraccion extends StatelessWidget {
               ),
             ),
         ],
-        selected: {valor},
+        emptySelectionAllowed: valor == null,
+        selected: {?valor},
         onSelectionChanged: (s) => onChanged(s.first),
       ),
     );

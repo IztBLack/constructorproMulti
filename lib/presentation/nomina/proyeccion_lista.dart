@@ -67,6 +67,8 @@ class _TotalFijo extends StatelessWidget {
             ].join(' · '),
             style: t.bodySmall?.copyWith(color: c.textMuted),
           ),
+          const SizedBox(height: 10),
+          _FirmeYEstimado(resultado: r),
         ],
       ),
     );

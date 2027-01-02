@@ -17,15 +17,17 @@ import '../../domain/nomina_de_obra.dart';
 import '../../pdf/pdf_service.dart';
 import '../asistencia/pase_lista_screen.dart';
 import '../configuraciones/catalogo_screen.dart';
+import '../common/app_badge.dart';
 import '../common/app_card.dart';
 import '../common/empty_state_view.dart';
 import '../common/error_state_view.dart';
 import '../common/sync_status_action.dart';
+import '../common/fila_cifras.dart';
 import '../common/money_text.dart';
 import '../common/section_header.dart';
 import '../nomina/proyeccion_screen.dart';
 import '../obras/obra_detail_screen.dart';
-import '../pdf_pre_dialog.dart';
+import '../pdf_opciones.dart';
 
 const _meses = [
   '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -100,31 +102,49 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
         actions: [
           const SyncStatusAction(),
           if (hayReportes)
-            PopupMenuButton<String>(
+            IconButton(
               icon: const Icon(Icons.picture_as_pdf),
-              tooltip: 'Reportes globales',
-              onSelected: (v) {
-                if (v == 'flujo') _exportarGlobal(ref);
-                // Segunda línea: el menú ya no ofrece la opción, pero el gate
-                // vive también aquí para que no dependa del dibujo.
-                if (v == 'nomina' && ref.read(puedeVerSueldosProvider) && usaEquipo) {
-                  _exportarNominaGlobal(ref);
-                }
-                if (v == 'presupuestos') _exportarPresupuestosGlobal(ref);
-                if (v == 'asistencias') _exportarAsistenciasGlobal(ref);
-              },
-              itemBuilder: (_) => [
-                if (usaCaja)
-                  const PopupMenuItem(value: 'flujo', child: Text('Flujo de caja global')),
-                // La nómina global lleva el sueldo de toda la plantilla, así que
-                // se rige por la misma lista blanca que la proyección.
-                if (usaEquipo && verSueldos)
-                  const PopupMenuItem(value: 'nomina', child: Text('Nómina global (semana)')),
-                if (usaCotizaciones)
-                  const PopupMenuItem(value: 'presupuestos', child: Text('Presupuestos global')),
-                if (usaEquipo)
-                  const PopupMenuItem(value: 'asistencias', child: Text('Asistencias global (semana)')),
-              ],
+              tooltip: 'Crear un PDF de todas las obras',
+              onPressed: () => elegirDocumentoPdf(
+                context,
+                titulo: 'Crear un PDF de todas las obras',
+                documentos: [
+                  if (usaCaja)
+                    DocumentoPdf(
+                      icono: Icons.account_balance_wallet_outlined,
+                      tono: BadgeTone.info,
+                      titulo: 'Flujo de caja',
+                      detalle: 'Entradas y salidas de cada obra',
+                      abrir: () => _exportarGlobal(ref),
+                    ),
+                  // La nómina global lleva el sueldo de toda la plantilla, así
+                  // que se rige por la misma lista blanca que la proyección.
+                  if (usaEquipo && verSueldos)
+                    DocumentoPdf(
+                      icono: Icons.payments_outlined,
+                      tono: BadgeTone.success,
+                      titulo: 'Nómina de una semana',
+                      detalle: 'Eliges la semana al abrirlo',
+                      abrir: () => _exportarNominaGlobal(ref),
+                    ),
+                  if (usaEquipo)
+                    DocumentoPdf(
+                      icono: Icons.fact_check_outlined,
+                      tono: BadgeTone.success,
+                      titulo: 'Asistencias de esta semana',
+                      detalle: 'Días de cada trabajador, sin sueldos',
+                      abrir: () => _exportarAsistenciasGlobal(ref),
+                    ),
+                  if (usaCotizaciones)
+                    DocumentoPdf(
+                      icono: Icons.request_quote_outlined,
+                      tono: BadgeTone.warning,
+                      titulo: 'Cotizaciones',
+                      detalle: 'El total de cada una',
+                      abrir: () => _exportarPresupuestosGlobal(ref),
+                    ),
+                ],
+              ),
             ),
         ],
       ),
@@ -252,7 +272,7 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
                     Text('Flujo de caja · $_periodoLabel',
                         style: textTheme.titleSmall),
                     const SizedBox(height: 16),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                    FilaCifras(children: [
                       _kpi('Ingresos', global.totalEntradas, colores.success),
                       _kpi('Egresos', global.totalSalidas, colores.danger),
                       _kpi('Saldo', global.saldo, colores.montoTone(global.saldo)),
@@ -446,15 +466,15 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
                   movs.where((x) => x.obraId == o.id).map(movimientoToDomain).toList()),
             ))
         .toList();
-    final base = await ref.read(pdfConfigEfectivaProvider.future);
     if (!mounted) return;
-    final config = await showPdfPreDialog(context, base);
-    if (config == null) return;
-    final bytes = await PdfService.flujoCajaGlobal(porObra: porObra, global: global, config: config);
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-            bytes: bytes, titulo: 'Flujo de caja global', filename: 'flujo_global.pdf')));
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Flujo de caja global',
+      filename: 'flujo_global.pdf',
+      generar: (config) => PdfService.flujoCajaGlobal(
+          porObra: porObra, global: global, config: config),
+    );
   }
 
   Future<void> _exportarNominaGlobal(WidgetRef ref) async {
@@ -489,16 +509,16 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
       );
       if (summary.items.isNotEmpty) datos.add((obra: o.nombre, summary: summary));
     }
-    final base = await ref.read(pdfConfigEfectivaProvider.future);
     if (!mounted) return;
-    final config = await showPdfPreDialog(context, base);
-    if (config == null) return;
-    final bytes = await PdfService.nominaGlobal(
-        datos: datos, rango: '${Fmt.date(inicio)} – ${Fmt.date(fin)}', config: config);
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-            bytes: bytes, titulo: 'Nómina global', filename: 'nomina_global.pdf')));
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Nómina global',
+      subtitulo: '${Fmt.date(inicio)} – ${Fmt.date(fin)}',
+      filename: 'nomina_global.pdf',
+      generar: (config) => PdfService.nominaGlobal(
+          datos: datos, rango: '${Fmt.date(inicio)} – ${Fmt.date(fin)}', config: config),
+    );
   }
 
   Future<void> _exportarAsistenciasGlobal(WidgetRef ref) async {
@@ -522,16 +542,16 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
           .toList();
       if (filas.isNotEmpty) datos.add((obra: o.nombre, filas: filas));
     }
-    final base = await ref.read(pdfConfigEfectivaProvider.future);
     if (!mounted) return;
-    final config = await showPdfPreDialog(context, base);
-    if (config == null) return;
-    final bytes = await PdfService.asistenciasGlobal(
-        datos: datos, rango: '${Fmt.date(inicio)} – ${Fmt.date(fin)}', config: config);
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-            bytes: bytes, titulo: 'Asistencias global', filename: 'asistencias_global.pdf')));
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Asistencias global',
+      subtitulo: '${Fmt.date(inicio)} – ${Fmt.date(fin)}',
+      filename: 'asistencias_global.pdf',
+      generar: (config) => PdfService.asistenciasGlobal(
+          datos: datos, rango: '${Fmt.date(inicio)} – ${Fmt.date(fin)}', config: config),
+    );
   }
 
   Future<void> _exportarPresupuestosGlobal(WidgetRef ref) async {
@@ -553,14 +573,14 @@ class _ResumenScreenState extends ConsumerState<ResumenScreen> {
         totales: totales
       ));
     }
-    final base = await ref.read(pdfConfigEfectivaProvider.future);
     if (!mounted) return;
-    final config = await showPdfPreDialog(context, base);
-    if (config == null) return;
-    final bytes = await PdfService.presupuestosGlobal(datos: datos, config: config);
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-            bytes: bytes, titulo: 'Presupuestos global', filename: 'presupuestos_global.pdf')));
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Presupuestos global',
+      filename: 'presupuestos_global.pdf',
+      generar: (config) => PdfService.presupuestosGlobal(
+          datos: datos, config: config),
+    );
   }
 }

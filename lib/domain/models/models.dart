@@ -2,6 +2,8 @@
 // lógica de negocio y sus tests de paridad. Espejan las entidades Room del
 // proyecto Kotlin en los campos relevantes para los cálculos.
 
+import '../logic/dinero.dart';
+
 enum TipoPago { dia, destajo }
 
 enum TipoMovimiento { entrada, salida }
@@ -85,7 +87,7 @@ class Partida {
 
   const Partida({required this.cantidad, required this.precioUnitario});
 
-  double get total => cantidad * precioUnitario;
+  double get total => importePartida(cantidad, precioUnitario);
 }
 
 /// Partida del presupuesto de una obra (encabezado tipo "COSTO TOTAL" del

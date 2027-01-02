@@ -1,3 +1,4 @@
+import { importePartida } from '@/lib/data/dinero';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -198,7 +199,7 @@ export default async function CotizacionDetallePage({
           <div className="space-y-6">
             {cot.secciones.map((seccion) => {
               const secSubtotal = seccion.partidas.reduce(
-                (sum, p) => sum + p.cantidad * p.precio_unitario,
+                (sum, p) => sum + importePartida(p),
                 0,
               );
               return (
@@ -229,7 +230,7 @@ export default async function CotizacionDetallePage({
                             {formatCurrency(p.precio_unitario)}
                           </Td>
                           <Td className="text-right tabular-nums font-medium text-neutral-900">
-                            {formatCurrency(p.cantidad * p.precio_unitario)}
+                            {formatCurrency(importePartida(p))}
                           </Td>
                         </Tr>
                       ))}
@@ -250,7 +251,7 @@ export default async function CotizacionDetallePage({
                             {formatCurrency(p.precio_unitario)}
                           </span>
                           <span className="tabular-nums font-semibold text-neutral-900">
-                            {formatCurrency(p.cantidad * p.precio_unitario)}
+                            {formatCurrency(importePartida(p))}
                           </span>
                         </div>
                       </div>

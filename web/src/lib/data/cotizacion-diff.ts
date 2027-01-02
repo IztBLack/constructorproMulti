@@ -6,6 +6,7 @@
 /// cotización como aceptada. El diff se calcula al vuelo comparando esa foto
 /// contra el estado actual (secciones/partidas vivas). Ver migración 0011.
 
+import { desglosar, sumaPartidas } from './dinero';
 import { IVA_POR_DEFECTO } from './types';
 
 export interface SnapshotPartida {
@@ -101,12 +102,8 @@ export function parseSnapshot(json: string | null | undefined): CotizacionSnapsh
 /// de aprobar. Se debe leer con `cotizaciones.ts:calcularTotales`, que es la
 /// fórmula buena.
 function totalDeSnapshot(snap: CotizacionSnapshot, ivaPorcentaje: number): number {
-  const subtotal = snap.secciones.reduce(
-    (acc, s) => acc + s.partidas.reduce((a, p) => a + p.cantidad * p.precio_unitario, 0),
-    0,
-  );
-  const base = subtotal - subtotal * ((snap.descuento ?? 0) / 100);
-  return snap.iva_enabled ? base * (1 + ivaPorcentaje / 100) : base;
+  const subtotal = sumaPartidas(snap.secciones.flatMap((s) => s.partidas));
+  return desglosar(subtotal, snap.descuento ?? 0, snap.iva_enabled ? ivaPorcentaje : 0).total;
 }
 
 export interface CampoCambio {

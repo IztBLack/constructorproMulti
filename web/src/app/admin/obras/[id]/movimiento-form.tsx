@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, Field, Input } from '@/components/ui';
+import { selectorMetodo } from '@/lib/data/metodo-pago';
 import type { Movimiento, TipoMovimiento } from '@/lib/data/types';
 import { msAFechaInput } from '@/lib/data/tz';
 import { actualizarMovimientoAction, crearMovimientoAction } from './actions';
@@ -67,6 +68,7 @@ export default function MovimientoForm({
     ...new Set([...(sugerencias?.conceptos ?? []), ...CONCEPTOS_FRECUENTES]),
   ];
   const nombresDatalist = sugerencias?.nombres ?? [];
+  const metodo = selectorMetodo(movimiento?.metodo_pago, METODOS_PAGO);
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [tipo, setTipo] = useState<TipoMovimiento>(movimiento?.tipo ?? 'SALIDA');
@@ -184,12 +186,12 @@ export default function MovimientoForm({
       <Field label="Canal de pago">
         <select
           name="metodo_pago"
-          defaultValue={movimiento?.metodo_pago ?? 'EFECTIVO'}
+          defaultValue={metodo.inicial}
           className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900 outline-none transition focus:border-neutral-900 cursor-pointer"
         >
-          {METODOS_PAGO.map((m) => (
+          {metodo.opciones.map((m) => (
             <option key={m} value={m}>
-              {m}
+              {m || 'Sin especificar'}
             </option>
           ))}
         </select>

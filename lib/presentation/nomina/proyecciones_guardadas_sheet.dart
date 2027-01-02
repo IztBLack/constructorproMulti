@@ -72,9 +72,42 @@ Future<String?> pedirNombreProyeccion(
       ],
     ),
   );
-  ctrl.dispose();
+  // `ctrl` no se libera aquí: el diálogo sigue dibujando su campo mientras se
+  // cierra, y hacerlo truena a media animación.
   final limpio = nombre?.trim();
   return (limpio == null || limpio.isEmpty) ? null : limpio;
+}
+
+/// El total y las personas que se están enseñando, para la lista. Lo pasa la
+/// pantalla porque la sesión no puede leer la vista sin cerrar un círculo de
+/// dependencias (ver `SesionNotifier.guardar`).
+({double total, int personas}) _foto(WidgetRef ref) {
+  final vista = ref.read(proyeccionVistaProvider);
+  return (
+    total: vista.redondeada.total.mostrado,
+    personas: vista.resultado.personas
+  );
+}
+
+/// Guarda lo que hay en pantalla: sobre la proyección abierta o, si todavía no
+/// tiene nombre, pidiéndolo. Devuelve el nombre, o `null` si se canceló.
+///
+/// La usan el botón de la pantalla y la hoja de guardadas.
+Future<String?> guardarProyeccionEnPantalla(
+    BuildContext context, WidgetRef ref) async {
+  final sesion = ref.read(sesionProyeccionProvider);
+  final notifier = ref.read(sesionProyeccionProvider.notifier);
+  if (sesion.tieneArchivo) {
+    await notifier.guardar(foto: _foto(ref));
+    return sesion.nombre;
+  }
+  final nombre = await pedirNombreProyeccion(context,
+      titulo: 'Guardar la proyección',
+      inicial: SesionNotifier.nombreSugerido(
+          ref.read(proyeccionEstadoProvider).lunesMillis));
+  if (nombre == null || !context.mounted) return null;
+  await notifier.guardar(nombre: nombre, foto: _foto(ref));
+  return nombre;
 }
 
 class _Guardadas extends ConsumerWidget {
@@ -148,7 +181,7 @@ class _Guardadas extends ConsumerWidget {
                     label: Text(sesion.tieneArchivo ? 'Guardar' : 'Guardar…'),
                     onPressed: !puedeEscribir || sesion.soloLectura
                         ? null
-                        : () => _guardar(context, ref, sesion),
+                        : () => _guardar(context, ref),
                   ),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.save_as_outlined, size: 18),
@@ -197,35 +230,9 @@ class _Guardadas extends ConsumerWidget {
     );
   }
 
-  /// El total y las personas que se están enseñando, para la lista. Lo pasa la
-  /// pantalla porque la sesión no puede leer la vista sin cerrar un círculo de
-  /// dependencias (ver `SesionNotifier.guardar`).
-  ({double total, int personas}) _foto(WidgetRef ref) {
-    final vista = ref.read(proyeccionVistaProvider);
-    return (
-      total: vista.redondeada.total.mostrado,
-      personas: vista.resultado.personas
-    );
-  }
-
-  Future<void> _guardar(
-      BuildContext context, WidgetRef ref, SesionProyeccion sesion) async {
-    final notifier = ref.read(sesionProyeccionProvider.notifier);
-    if (sesion.tieneArchivo) {
-      await notifier.guardar(foto: _foto(ref));
-      if (context.mounted) {
-        Navigator.pop(context);
-        showAppSnack(context, 'Guardada: ${sesion.nombre}.');
-      }
-      return;
-    }
-    final nombre = await pedirNombreProyeccion(context,
-        titulo: 'Guardar la proyección',
-        inicial: SesionNotifier.nombreSugerido(
-            ref.read(proyeccionEstadoProvider).lunesMillis));
-    if (nombre == null || !context.mounted) return;
-    await notifier.guardar(nombre: nombre, foto: _foto(ref));
-    if (context.mounted) {
+  Future<void> _guardar(BuildContext context, WidgetRef ref) async {
+    final nombre = await guardarProyeccionEnPantalla(context, ref);
+    if (nombre != null && context.mounted) {
       Navigator.pop(context);
       showAppSnack(context, 'Guardada: $nombre.');
     }

@@ -3,9 +3,7 @@ import { calcularTotales, getCotizacionConDetalle } from '@/lib/data/cotizacione
 import { createClient } from '@/lib/supabase/server';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { construirCotizacionDocumentoHtml } from '@/lib/cotizacion/documento-html';
-import { DocumentShell } from '@/components/pdf/document-shell';
-import { DocumentActions } from '@/components/pdf/document-actions';
-import { PreviewFrame } from '@/components/pdf/preview-frame';
+import { VistaDocumento } from '@/components/pdf/vista-documento';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,12 +39,10 @@ export default async function CotizacionPdfPage({ params }: Props) {
   const html = construirCotizacionDocumentoHtml({ cotizacion, totales, nombreEmpresa, pdf });
 
   return (
-    <DocumentShell>
-      <DocumentActions
-        volverHref={`/admin/cotizaciones/${cotizacion.id}`}
-        descargarHref={`/admin/cotizaciones/${cotizacion.id}/pdf/descargar`}
-      />
-      <PreviewFrame html={html} />
-    </DocumentShell>
+    <VistaDocumento
+      html={html}
+      volverHref={`/admin/cotizaciones/${cotizacion.id}`}
+      descargarHref={`/admin/cotizaciones/${cotizacion.id}/pdf/descargar`}
+    />
   );
 }

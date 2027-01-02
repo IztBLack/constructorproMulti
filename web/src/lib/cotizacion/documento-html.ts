@@ -1,3 +1,4 @@
+import { importePartida, sumaPartidas } from '@/lib/data/dinero';
 import type { PdfConfig } from '@/lib/data/empresa-config';
 import { formatCurrency, formatDate } from '@/lib/data/format';
 import { envolverDocumento, esc, folioCorto } from '@/lib/pdf/documento-base';
@@ -89,7 +90,7 @@ export function construirCotizacionDocumentoHtml(params: {
           ? `<tr><td colspan="5" class="vacia">Sin partidas.</td></tr>`
           : seccion.partidas
               .map((p) => {
-                const importe = p.cantidad * p.precio_unitario;
+                const importe = importePartida(p);
                 const clave = p.clave ? `<span class="clave">${esc(p.clave)}</span> ` : '';
                 // Partida sin precio: se deja en blanco. Imprimir "$0.00" se lee
                 // como "va gratis"; el hueco se lee como "falta cotizar" —que es
@@ -110,10 +111,7 @@ export function construirCotizacionDocumentoHtml(params: {
       // Subtotal de la sección: lo que ya se ve en pantalla al editarla. Si la
       // sección no suma nada —una relación de materiales sin precios, por
       // ejemplo— no se imprime: un "$0.00" ahí se leería como "sale gratis".
-      const subtotalSeccion = seccion.partidas.reduce(
-        (acc, p) => acc + p.cantidad * p.precio_unitario,
-        0,
-      );
+      const subtotalSeccion = sumaPartidas(seccion.partidas);
       const pieSeccion =
         subtotalSeccion > 0
           ? `<tfoot>

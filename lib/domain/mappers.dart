@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../core/db/app_database.dart';
+import 'logic/salario_periodo.dart';
 import 'models/models.dart' as dom;
 
 /// Convierte filas Drift (clases generadas) a los modelos de dominio puros que
@@ -29,8 +30,18 @@ dom.Colaborador colaboradorToDomain(
       nombre: r.nombre,
       puestoId: r.puestoId,
       tipoPago: _tipoPago(r.tipoPago),
-      salarioPersonalizado: sueldo?.salarioPersonalizado,
+      salarioPersonalizado: diarioDeFicha(sueldo),
     );
+
+/// El salario por día de una ficha (null = sin sueldo propio).
+double? diarioDeFicha(ColaboradorSueldoRow? s) => s == null
+    ? null
+    : salarioDiarioVigente(
+        guardado: s.salarioPersonalizado,
+        montoPeriodo: s.salarioPeriodo,
+        periodo: periodoPagoFromCode(s.periodoPago),
+        diasSemana: s.diasSemana,
+      );
 
 dom.Asistencia asistenciaToDomain(Asistencia r) => dom.Asistencia(
       colaboradorId: r.colaboradorId,

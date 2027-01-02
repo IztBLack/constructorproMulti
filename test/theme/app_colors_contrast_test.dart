@@ -74,6 +74,15 @@ void main() {
       // `text` y no `textMuted`: el atenuado se queda en 4.35:1 sobre este
       // fondo. Es la razón por la que AppBadge.neutral usa el tono de cuerpo.
       exigir('text sobre neutralSoft', c.text, c.neutralSoft);
+      exigir('textMuted sobre surfaceMuted', c.textMuted, c.surfaceMuted);
+      exigir('textMuted sobre neutralSoft', c.textMuted, c.neutralSoft);
+      exigir('textMuted sobre border (fondos de Material)', c.textMuted,
+          c.border);
+      test('lo tenue no se confunde con la tarjeta', () {
+        // En oscuro eran el mismo color y el relleno tenue desaparecía.
+        expect(c.surfaceMuted, isNot(c.surface));
+        expect(c.neutralSoft, isNot(c.surface));
+      });
       // Avisos de estado (la tarjeta de nube en Ajustes): el título y el
       // detalle van en tono de cuerpo sobre el fondo suave de cada estado.
       for (final (n, fondo) in [
@@ -98,7 +107,7 @@ void main() {
 
       // ── Bordes y separadores: no son texto, pero sí deben verse ──────────
       exigir('borderStrong sobre surface', c.borderStrong, c.surface,
-          minimo: 1.3);
+          minimo: 1.8);
 
       // ── Series de la gráfica de gasto ────────────────────────────────────
       // Son relleno, no texto: aplica 1.4.11 (3:1), no AA.

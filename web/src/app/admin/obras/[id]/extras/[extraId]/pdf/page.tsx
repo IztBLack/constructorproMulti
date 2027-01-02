@@ -4,9 +4,7 @@ import { getExtra, urlFotoExtra } from '@/lib/data/cambios';
 import { getNombreEmpresa } from '@/lib/data/empresa';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { construirExtraHtml } from '@/lib/cambios/documento-extra-html';
-import { DocumentShell } from '@/components/pdf/document-shell';
-import { DocumentActions } from '@/components/pdf/document-actions';
-import { PreviewFrame } from '@/components/pdf/preview-frame';
+import { VistaDocumento } from '@/components/pdf/vista-documento';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,12 +36,10 @@ export default async function ExtraPdfPage({
   });
 
   return (
-    <DocumentShell>
-      <DocumentActions
-        volverHref={`/admin/obras/${id}/extras/${extraId}`}
-        descargarHref={`/admin/obras/${id}/extras/${extraId}/pdf/descargar`}
-      />
-      <PreviewFrame html={html} />
-    </DocumentShell>
+    <VistaDocumento
+      html={html}
+      volverHref={`/admin/obras/${id}/extras/${extraId}`}
+      descargarHref={`/admin/obras/${id}/extras/${extraId}/pdf/descargar`}
+    />
   );
 }

@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:pdfx/pdfx.dart';
@@ -39,6 +40,7 @@ import '../common/insignia_sync.dart';
 import '../common/lista_agrupada.dart';
 import '../common/confirm_dialog.dart';
 import '../common/error_state_view.dart';
+import '../common/fila_cifras.dart';
 import '../common/money_text.dart';
 import '../common/section_header.dart';
 import '../common/selector_fraccion.dart';
@@ -50,7 +52,7 @@ import '../../domain/bitacora/bitacora_reglas.dart' show puedeVerBitacora;
 import '../notas/notas_obra_screen.dart';
 import '../listas/listas_obra_screen.dart';
 import '../../domain/listas/listas_calculo.dart' show puedeVerListas;
-import '../pdf_pre_dialog.dart';
+import '../pdf_opciones.dart';
 import 'importar_movimientos_screen.dart';
 import '../../domain/numeros.dart';
 
@@ -253,8 +255,8 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
           if (hayPdf)
             IconButton(
               icon: const Icon(Icons.picture_as_pdf),
-              tooltip: 'Exportar PDF (Nómina/Caja)',
-              onPressed: _exportarPdf,
+              tooltip: 'Crear un PDF',
+              onPressed: _elegirPdf,
             ),
           if (menu.isNotEmpty)
             PopupMenuButton<String>(
@@ -367,65 +369,123 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
     // partidasPresupuestoPorObraProvider): se refresca sola tras el insert.
   }
 
-  Future<void> _exportarPdf() async {
-    final base = await ref.read(pdfConfigEfectivaProvider.future);
+  /// Lee un dato que quizá ninguna pestaña abierta esté mirando. Sin un oyente
+  /// Riverpod pausa el flujo, y el PDF se quedaba sin sus datos si se pedía
+  /// desde otra pestaña.
+  Future<T> _leer<T>(ProviderListenable<Future<T>> dato) async {
+    final oyente = ref.listenManual(dato, (_, _) {});
+    try {
+      return await oyente.read();
+    } finally {
+      oyente.close();
+    }
+  }
+
+  /// Junta los datos de un documento y avisa si no se pudo.
+  Future<void> _conDatos(Future<void> Function() abrir) async {
+    try {
+      await abrir();
+    } catch (e) {
+      debugPrint('[obra pdf] $e');
+      if (mounted) _snack('No se pudo preparar el PDF. Intenta de nuevo.');
+    }
+  }
+
+  Future<void> _elegirPdf() async {
+    final domingo = DateTime.fromMillisecondsSinceEpoch(_inicioSemana)
+        .add(const Duration(days: 6));
+    await elegirDocumentoPdf(
+      context,
+      documentos: [
+        // La pestaña ya no se dibuja sin permiso, pero el export se defiende
+        // solo.
+        if (_pestanas.contains(PestanaObra.nomina) &&
+            ref.read(puedeVerSueldosProvider))
+          DocumentoPdf(
+            icono: Icons.payments_outlined,
+            tono: BadgeTone.success,
+            titulo: 'Nómina de la semana',
+            detalle: '${Fmt.date(_inicioSemana)} – '
+                '${Fmt.date(domingo.millisecondsSinceEpoch)}',
+            abrir: () => _conDatos(_exportarNomina),
+          ),
+        if (_pestanas.contains(PestanaObra.caja)) ...[
+          DocumentoPdf(
+            icono: Icons.account_balance_wallet_outlined,
+            tono: BadgeTone.info,
+            titulo: 'Flujo de caja',
+            detalle: 'Interno: entradas y salidas',
+            abrir: () => _conDatos(_exportarCaja),
+          ),
+          DocumentoPdf(
+            icono: Icons.receipt_long_outlined,
+            tono: BadgeTone.warning,
+            titulo: 'Estado de cuenta',
+            detalle: 'Para el cliente: solo sus pagos',
+            abrir: () => _conDatos(() async {
+              final movs = await _leer(movimientosPorObraProvider(_obraId).future);
+              final partidas = await _leer(
+                  partidasPresupuestoPorObraProvider(_obraId).future);
+              await _exportarEstadoCuentaCliente(
+                  const EstadoCuentaCalculator()
+                      .calcular(movimientos: movs, partidas: partidas),
+                  movs);
+            }),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _exportarNomina() async {
+    final inicio = _inicioSemana;
+    final rango =
+        (obraId: _obraId, start: inicio, end: Semana.finSemana(inicio));
+    final summary = nominaDeObra(
+      colaboradores: await _leer(colaboradoresNominaProvider(rango).future),
+      sueldos: await _leer(sueldosPorColaboradorProvider.future),
+      asistencias: await _leer(asistenciasRangoProvider(rango).future),
+      destajos: await _leer(destajosRangoProvider(rango).future),
+      puestos: await _leer(puestosProvider.future),
+    );
     if (!mounted) return;
-    final config = await showPdfPreDialog(context, base);
-    if (config == null) return;
-    final pestana = _pestanaActual;
-    if (pestana == PestanaObra.nomina) {
-      // La pestaña ya no se dibuja sin permiso, pero el export se defiende solo.
-      if (!ref.read(puedeVerSueldosProvider)) return;
-      // Nómina de la semana activa
-      final fin = Semana.finSemana(_inicioSemana);
-      final rango = (obraId: _obraId, start: _inicioSemana, end: fin);
-      final workers = ref.read(colaboradoresNominaProvider(rango)).asData?.value;
-      final sueldos = ref.read(sueldosPorColaboradorProvider).asData?.value;
-      final puestos = ref.read(puestosProvider).asData?.value;
-      final asis = ref.read(asistenciasRangoProvider(rango)).asData?.value;
-      final dest = ref.read(destajosRangoProvider(rango)).asData?.value;
-      // Con un dato sin cargar el PDF saldría con montos equivocados.
-      if (workers == null ||
-          sueldos == null ||
-          puestos == null ||
-          asis == null ||
-          dest == null) {
-        _snack('La nómina no ha terminado de cargar. Intenta de nuevo.');
-        return;
-      }
-      final summary = nominaDeObra(
-        colaboradores: workers,
-        sueldos: sueldos,
-        asistencias: asis,
-        destajos: dest,
-        puestos: puestos,
-      );
-      final domingo = DateTime.fromMillisecondsSinceEpoch(_inicioSemana)
-          .add(const Duration(days: 6));
-      final bytes = await PdfService.nomina(
+    final domingo = DateTime.fromMillisecondsSinceEpoch(inicio)
+        .add(const Duration(days: 6));
+    final semana =
+        '${Fmt.date(inicio)} – ${Fmt.date(domingo.millisecondsSinceEpoch)}';
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Nómina',
+      subtitulo: '${widget.obra.nombre} · $semana',
+      filename: 'nomina.pdf',
+      opciones: OpcionPdf.values.toSet(),
+      generar: (config) => PdfService.nomina(
         obraNombre: widget.obra.nombre,
-        rango: '${Fmt.date(_inicioSemana)} – ${Fmt.date(domingo.millisecondsSinceEpoch)}',
+        rango: semana,
         summary: summary,
         config: config,
-      );
-      if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => PdfPreviewScreen(
-              bytes: bytes, titulo: 'Nómina', filename: 'nomina.pdf')));
-    } else if (pestana == PestanaObra.caja) {
-      // Flujo de caja
-      final movs = ref.read(movimientosPorObraProvider(_obraId)).asData?.value ?? [];
-      final resumen =
-          const FlujoCalculator().resumen(movs.map(movimientoToDomain).toList());
-      final bytes = await PdfService.flujoCaja(
-          obraNombre: widget.obra.nombre, movimientos: movs, resumen: resumen, config: config);
-      if (!mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => PdfPreviewScreen(
-              bytes: bytes, titulo: 'Flujo de caja', filename: 'flujo_caja.pdf')));
-    } else {
-      _snack('Cambia a la pestaña Nómina o Caja para exportar su PDF.');
-    }
+      ),
+    );
+  }
+
+  Future<void> _exportarCaja() async {
+    final movs = await _leer(movimientosPorObraProvider(_obraId).future);
+    final resumen =
+        const FlujoCalculator().resumen(movs.map(movimientoToDomain).toList());
+    if (!mounted) return;
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Flujo de caja',
+      subtitulo: widget.obra.nombre,
+      filename: 'flujo_caja.pdf',
+      generar: (config) => PdfService.flujoCaja(
+          obraNombre: widget.obra.nombre,
+          movimientos: movs,
+          resumen: resumen,
+          config: config),
+    );
   }
 
   /// Genera y comparte el PDF "Estado de cuenta del cliente": SOLO entradas
@@ -439,31 +499,33 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
   /// error futuro no puede colar un gasto al cliente.
   Future<void> _exportarEstadoCuentaCliente(
       EstadoCuentaSummary estado, List<Movimiento> movs) async {
-    final base = await ref.read(pdfConfigEfectivaProvider.future);
-    if (!mounted) return;
-    final config = await showPdfPreDialog(context, base);
-    if (config == null) return;
     // Filtro explícito: solo entradas, y solo los campos que el cliente debe
     // ver (fecha · concepto · monto). No se pasa `tipo` ni nada de salidas.
     final pagos = movs
         .where((m) => m.tipo == 'ENTRADA')
         .map((m) => (fecha: m.fecha, concepto: m.concepto, monto: m.monto))
         .toList();
-    final bytes = await PdfService.estadoCuentaCliente(
-      obraNombre: widget.obra.nombre,
-      cliente: widget.obra.cliente,
-      costoTotal: estado.costoTotal,
-      recibido: estado.recibido,
-      pendiente: estado.pendiente,
-      pagos: pagos,
-      config: config,
-      textoFinalObra: _textoFinal,
-      textosEmpresa: ref.read(textosPdfProvider),
-    );
     if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-            bytes: bytes, titulo: 'Estado de cuenta del cliente', filename: 'estado_cuenta_cliente.pdf')));
+    final textos = ref.read(textosPdfProvider);
+    final textoFinal = _textoFinal;
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Estado de cuenta',
+      subtitulo: 'Para el cliente · ${widget.obra.nombre}',
+      filename: 'estado_cuenta_cliente.pdf',
+      generar: (config) => PdfService.estadoCuentaCliente(
+        obraNombre: widget.obra.nombre,
+        cliente: widget.obra.cliente,
+        costoTotal: estado.costoTotal,
+        recibido: estado.recibido,
+        pendiente: estado.pendiente,
+        pagos: pagos,
+        config: config,
+        textoFinalObra: textoFinal,
+        textosEmpresa: textos,
+      ),
+    );
   }
 
   // ============ EQUIPO ============
@@ -677,7 +739,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
               final fracPorColab = {for (final a in asistencias) a.colaboradorId: a.fraccion};
               return ListView(
                 children: dia.map((c) {
-                  final frac = fracPorColab[c.id] ?? 0.0;
+                  final frac = fracPorColab[c.id];
                   return Card(
                     margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     child: Padding(
@@ -804,17 +866,21 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
                         c.nombre, d, otras, nombreObra),
                   );
                 }
-                final f = mapa[key] ?? 0.0;
+                final marca = mapa[key];
+                final f = marca ?? 0.0;
                 return DataCell(
                   // Símbolo del catálogo común (`· ½ ¾ 1`); el lector de
                   // pantalla lee el nombre ("Falta", "Medio"…), no el signo.
                   // La falta en `textMuted` y no en el gris de adorno: también
                   // es un dato.
                   Semantics(
-                    label: '${c.nombre}, ${Fmt.dayName(d)}: ${nombreFraccion(f)}',
+                    label: '${c.nombre}, ${Fmt.dayName(d)}: ${marca == null ? nombreSinMarcar : nombreFraccion(f)}',
                     excludeSemantics: true,
                     child: Center(
-                        child: Text(simboloFraccion(f),
+                        child: Text(
+                            marca == null
+                                ? simboloSinMarcar
+                                : simboloFraccion(f),
                             style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: f > 0
@@ -864,15 +930,20 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
           ));
           continue;
         }
-        final f = mapa[key] ?? 0.0;
+        final marca = mapa[key];
+        final f = marca ?? 0.0;
         total += f;
         celdas.add(DiaSemana(
           indice: i,
           numero: d.day,
-          estado: f > 0 ? EstadoDia.asistio : EstadoDia.vacio,
-          simbolo: simboloFraccion(f),
+          estado: marca == null
+              ? EstadoDia.vacio
+              : f > 0
+                  ? EstadoDia.asistio
+                  : EstadoDia.falto,
+          simbolo: marca == null ? simboloSinMarcar : simboloFraccion(f),
           parcial: f > 0 && f < 1,
-          descripcion: nombreFraccion(f),
+          descripcion: marca == null ? nombreSinMarcar : nombreFraccion(f),
           onTap: () => _editarCeldaSemana(p.id, p.nombre, d, millis),
         ));
       }
@@ -1323,8 +1394,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
             children: [
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                child: FilaCifras(
                   children: [
                     _kpi('Entradas', resumen.totalEntradas, c.success),
                     _kpi('Salidas', resumen.totalSalidas, c.danger),
@@ -1946,8 +2016,7 @@ class _ObraDetailScreenState extends ConsumerState<ObraDetailScreen>
             Text('Presupuesto de obra',
                 style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+            FilaCifras(
               children: [
                 _kpi('Costo total', costo, cs.onSurface),
                 _kpi('Recibido', e.recibido, c.success),
@@ -2179,7 +2248,7 @@ class _NotaConciliacionCardState extends ConsumerState<_NotaConciliacionCard> {
             style: Theme.of(context).textTheme.bodyMedium,
             decoration: InputDecoration(
               hintText: 'Ej. Diferencia a favor: anticipo pendiente de facturar',
-              hintStyle: TextStyle(color: c.textFaint),
+              hintStyle: TextStyle(color: c.textMuted),
               border: const OutlineInputBorder(),
             ),
           ),

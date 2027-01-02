@@ -278,6 +278,21 @@ class AsistenciaRepository {
           ));
     }
   }
+
+  /// Deja el día SIN MARCAR (no en falta). Baja lógica, para que también se
+  /// quite en la nube si ya había subido; [setFraccion] la revive al marcar.
+  Future<void> quitarMarca({
+    required String obraId,
+    required String colaboradorId,
+    required int fecha,
+  }) =>
+      (db.update(db.asistencias)
+            ..where((t) =>
+                t.obraId.equals(obraId) &
+                t.colaboradorId.equals(colaboradorId) &
+                t.fecha.equals(fecha)))
+          .write(AsistenciasCompanion(
+              deletedAt: Value(DateTime.now().millisecondsSinceEpoch)));
 }
 
 class DestajoRepository {

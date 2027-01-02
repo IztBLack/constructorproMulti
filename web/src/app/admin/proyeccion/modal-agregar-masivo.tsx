@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Modal } from '@/components/ui';
 import { formatCurrency } from '@/lib/data/format';
+import { aCentavos } from '@/lib/data/dinero';
 import { salarioDiarioDesdePeriodo } from '@/lib/data/salario';
 import type { Colaborador, Puesto } from '@/lib/data/types';
 import type { SueldoProyectado } from '@/lib/data/proyeccion-nomina';
@@ -96,12 +97,12 @@ export function ModalAgregarMasivo(props: Props) {
       if (!c) continue;
       const diario =
         c.salario_personalizado ?? puestoPorId[c.puesto_id ?? '']?.salario_dia_default ?? 0;
-      total += diario * Math.min(Math.max(c.dias_semana ?? 6, 1), 7);
+      total += aCentavos(diario * Math.min(Math.max(c.dias_semana ?? 6, 1), 7));
     }
     for (const r of renglones.filter(esValida)) {
       const diario =
         salarioDiarioDesdePeriodo(r.sueldo.monto, r.sueldo.periodo, r.sueldo.diasSemana) ?? 0;
-      total += diario * r.sueldo.diasSemana * Math.max(0, r.cuantas);
+      total += aCentavos(diario * r.sueldo.diasSemana) * Math.max(0, r.cuantas);
     }
     return total;
   }, [elegidos, renglones, colaboradores, puestoPorId]);
@@ -138,7 +139,7 @@ export function ModalAgregarMasivo(props: Props) {
       size="lg"
       footer={
         <>
-          <span className="mr-auto text-sm text-neutral-600 dark:text-neutral-300">
+          <span className="mr-auto text-sm text-neutral-600">
             {cuantos === 0 ? (
               'Nada seleccionado todavía'
             ) : (
@@ -169,7 +170,7 @@ export function ModalAgregarMasivo(props: Props) {
     >
       <div className="space-y-4">
         {/* ── Pestañas ─────────────────────────────────────────────────── */}
-        <div className="flex gap-1 border-b border-neutral-200 dark:border-neutral-800">
+        <div className="flex gap-1 border-b border-neutral-200">
           {(['equipo', 'plazas'] as const).map((p) => (
             <button
               key={p}
@@ -194,7 +195,7 @@ export function ModalAgregarMasivo(props: Props) {
           <select
             value={obraId ?? ''}
             onChange={(e) => setObraId(e.target.value || null)}
-            className={`mt-1 min-h-11 w-full rounded-lg border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+            className={`mt-1 min-h-11 w-full rounded-lg border border-neutral-300 px-2 ${FOCO}`}
           >
             <option value="">La que ya tengan</option>
             {obras.map((o) => (
@@ -259,7 +260,7 @@ export function ModalAgregarMasivo(props: Props) {
             {renglones.map((r, i) => (
               <div
                 key={r.clave}
-                className="space-y-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800"
+                className="space-y-2 rounded-lg border border-neutral-200 p-3"
               >
                 <div className="flex flex-wrap items-end gap-3">
                   <label className="text-sm">
@@ -278,7 +279,7 @@ export function ModalAgregarMasivo(props: Props) {
                           ),
                         )
                       }
-                      className={`mt-1 w-20 rounded-lg border border-neutral-300 px-2 py-2 text-right tabular-nums dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+                      className={`mt-1 w-20 rounded-lg border border-neutral-300 px-2 py-2 text-right tabular-nums ${FOCO}`}
                       aria-label="Cuántas plazas"
                     />
                   </label>
@@ -293,7 +294,7 @@ export function ModalAgregarMasivo(props: Props) {
                           ),
                         )
                       }
-                      className={`mt-1 min-h-11 rounded-lg border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+                      className={`mt-1 min-h-11 rounded-lg border border-neutral-300 px-2 ${FOCO}`}
                       aria-label="Puesto de la plaza"
                     >
                       {puestos.map((p) => (
@@ -317,7 +318,7 @@ export function ModalAgregarMasivo(props: Props) {
                           rs.map((x, j) => (j === i ? { ...x, apodo: e.target.value } : x)),
                         )
                       }
-                      className={`mt-1 min-h-11 w-44 rounded-lg border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+                      className={`mt-1 min-h-11 w-44 rounded-lg border border-neutral-300 px-2 ${FOCO}`}
                     />
                     {!r.puestoId && !r.apodo.trim() && (
                       <span className="block text-xs text-amber-700">Falta el nombre</span>
@@ -355,7 +356,7 @@ export function ModalAgregarMasivo(props: Props) {
                   },
                 ])
               }
-              className={`min-h-11 w-full rounded-lg border border-dashed border-neutral-300 px-3 text-sm dark:border-neutral-700 ${FOCO} ${APAGADO}`}
+              className={`min-h-11 w-full rounded-lg border border-dashed border-neutral-300 px-3 text-sm ${FOCO} ${APAGADO}`}
             >
               + Agregar un renglón de plazas
             </button>

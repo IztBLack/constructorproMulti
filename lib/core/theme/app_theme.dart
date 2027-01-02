@@ -167,7 +167,9 @@ class AppTheme {
         disabledBorder: _campo(c.border),
         labelStyle: textTheme.bodyMedium?.copyWith(color: c.textMuted),
         floatingLabelStyle: textTheme.bodySmall?.copyWith(color: c.textStrong),
-        hintStyle: textTheme.bodyMedium?.copyWith(color: c.textFaint),
+        // `textMuted` y no `textFaint`: la pista dice qué se puede buscar o
+        // escribir, es texto que se lee (3.2:1 no alcanza).
+        hintStyle: textTheme.bodyMedium?.copyWith(color: c.textMuted),
         helperStyle: textTheme.bodySmall,
         errorStyle: textTheme.bodySmall?.copyWith(color: c.danger),
         prefixIconColor: c.textMuted,
@@ -180,7 +182,7 @@ class AppTheme {
           backgroundColor: c.textStrong,
           foregroundColor: onPrimary,
           disabledBackgroundColor: c.border,
-          disabledForegroundColor: c.textFaint,
+          disabledForegroundColor: c.textMuted,
           minimumSize: const Size(0, touchTarget),
           padding: const EdgeInsets.symmetric(horizontal: 20),
           textStyle: textTheme.labelLarge,
@@ -362,7 +364,7 @@ class AppTheme {
             estados.contains(WidgetState.selected)
                 ? c.textStrong
                 : c.surfaceMuted),
-        trackOutlineColor: WidgetStateProperty.all(c.borderStrong),
+        trackOutlineColor: WidgetStateProperty.all(c.textFaint),
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith((estados) =>
@@ -370,14 +372,36 @@ class AppTheme {
                 ? c.textStrong
                 : Colors.transparent),
         checkColor: WidgetStateProperty.all(onPrimary),
-        side: BorderSide(color: c.borderStrong, width: 1.5),
+        // La orilla ES el control cuando está vacío: 3:1 (WCAG 1.4.11).
+        side: BorderSide(color: c.textFaint, width: 1.5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith((estados) =>
             estados.contains(WidgetState.selected)
                 ? c.textStrong
-                : c.borderStrong),
+                : c.textFaint),
+      ),
+      // Sin esto, Material los pinta sobre `surfaceContainerHigh` (el gris de
+      // los bordes) con el encabezado en gris: los únicos diálogos lavados.
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        headerForegroundColor: c.textStrong,
+        rangePickerBackgroundColor: c.surface,
+        rangePickerHeaderForegroundColor: c.textStrong,
+        rangeSelectionBackgroundColor: c.neutralSoft,
+        dividerColor: c.border,
+      ),
+      timePickerTheme: TimePickerThemeData(
+        backgroundColor: c.surface,
+        dialBackgroundColor: c.surfaceMuted,
+        hourMinuteColor: WidgetStateColor.resolveWith((estados) =>
+            estados.contains(WidgetState.selected)
+                ? c.textStrong
+                : c.surfaceMuted),
+        hourMinuteTextColor: WidgetStateColor.resolveWith((estados) =>
+            estados.contains(WidgetState.selected) ? onPrimary : c.textStrong),
       ),
       iconTheme: IconThemeData(color: c.text, size: 24),
     );

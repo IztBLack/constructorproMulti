@@ -1,8 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DocumentShell } from '@/components/pdf/document-shell';
-import { DocumentActions } from '@/components/pdf/document-actions';
-import { PreviewFrame } from '@/components/pdf/preview-frame';
+import { VistaDocumento } from '@/components/pdf/vista-documento';
 import { htmlBitacoraPdf, type ParamsPeriodo } from './datos';
 
 export const dynamic = 'force-dynamic';
@@ -31,28 +29,28 @@ export default async function BitacoraPdfPage({
     }`;
 
   return (
-    <DocumentShell>
-      <DocumentActions
-        volverHref={`/admin/obras/${id}/bitacora?${qs(false)}`}
-        descargarHref={`/admin/obras/${id}/bitacora/pdf/descargar?${qs(r.paraCliente)}`}
-      />
-      <nav aria-label="Versión del PDF" className="flex flex-wrap gap-2 text-sm">
-        <Link
-          href={`/admin/obras/${id}/bitacora/pdf?${qs(false)}`}
-          aria-current={!r.paraCliente ? 'page' : undefined}
-          className={clase(!r.paraCliente)}
-        >
-          Completa (interna)
-        </Link>
-        <Link
-          href={`/admin/obras/${id}/bitacora/pdf?${qs(true)}`}
-          aria-current={r.paraCliente ? 'page' : undefined}
-          className={clase(r.paraCliente)}
-        >
-          Para el cliente (solo lo publicado)
-        </Link>
-      </nav>
-      <PreviewFrame html={r.html} />
-    </DocumentShell>
+    <VistaDocumento
+      html={r.html}
+      volverHref={`/admin/obras/${id}/bitacora?${qs(false)}`}
+      descargarHref={`/admin/obras/${id}/bitacora/pdf/descargar?${qs(r.paraCliente)}`}
+      extra={
+        <nav aria-label="Versión del PDF" className="flex flex-wrap gap-2 text-sm">
+          <Link
+            href={`/admin/obras/${id}/bitacora/pdf?${qs(false)}`}
+            aria-current={!r.paraCliente ? 'page' : undefined}
+            className={clase(!r.paraCliente)}
+          >
+            Completa (interna)
+          </Link>
+          <Link
+            href={`/admin/obras/${id}/bitacora/pdf?${qs(true)}`}
+            aria-current={r.paraCliente ? 'page' : undefined}
+            className={clase(r.paraCliente)}
+          >
+            Para el cliente (solo lo publicado)
+          </Link>
+        </nav>
+      }
+    />
   );
 }

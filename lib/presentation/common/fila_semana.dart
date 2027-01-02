@@ -84,7 +84,7 @@ class DiaSemana {
   return (
     fondo: p.fondo,
     texto: p.texto,
-    borde: e == EstadoDia.vacio ? c.border : p.texto,
+    borde: e == EstadoDia.vacio ? c.borderStrong : p.texto,
   );
 }
 

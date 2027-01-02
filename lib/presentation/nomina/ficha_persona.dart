@@ -776,8 +776,8 @@ class _ChipDia extends StatelessWidget {
       texto = null;
       descripcion = 'faltó, ya capturado';
     } else if (celda.origen == OrigenCelda.proyectada) {
-      tinta = c.chartPayroll;
-      borde = c.chartPayroll;
+      tinta = c.info;
+      borde = c.info;
       icono = Icons.check;
       texto = null;
       descripcion = 'se espera que asista';

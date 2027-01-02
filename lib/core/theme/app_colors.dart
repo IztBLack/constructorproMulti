@@ -25,7 +25,9 @@ class _Claro {
   static const n50 = Color(0xFFFAFAFA);
   static const n100 = Color(0xFFF5F5F5);
   static const n200 = Color(0xFFE5E5E5);
-  static const n300 = Color(0xFFD4D4D4);
+  // Borde de controles. La web traía #d4d4d4 (1.5:1 sobre blanco): al sol los
+  // campos y botones perdían la orilla.
+  static const n300 = Color(0xFFBDBDBD);
   // La web usa `neutral-400` (#a3a3a3) para placeholders y deshabilitados: da
   // 2.5:1 sobre blanco y al sol de la obra no se ve. Se oscurece al gris más
   // claro que cruza el 3:1 de WCAG 1.4.11 sobre tarjeta Y sobre página (3.2 y
@@ -33,7 +35,9 @@ class _Claro {
   // deshabilitado no se confunde con lo activo. Desviación deliberada,
   // verificada por `test/theme/app_colors_contrast_test.dart`.
   static const n400 = Color(0xFF8F8F8F);
-  static const n500 = Color(0xFF737373);
+  // #737373 daba 4.35:1 sobre `n100` y 3.8:1 sobre `n200`: el texto secundario
+  // reprobaba en cuanto caía en un fondo tenue (calendario, chips, avisos).
+  static const n500 = Color(0xFF666666);
   static const n700 = Color(0xFF404040);
   static const n900 = Color(0xFF171717);
 
@@ -66,9 +70,12 @@ class _Claro {
 
 class _Oscuro {
   static const n50 = Color(0xFF171717);
-  static const n100 = Color(0xFF1F1F1F);
+  // Un escalón ENCIMA de la tarjeta (`blanco`, #1f1f1f). Eran el mismo color y
+  // todo lo que se distingue por su relleno tenue desaparecía en oscuro: la
+  // pestaña activa, los círculos de iniciales, las fichas.
+  static const n100 = Color(0xFF2A2A2A);
   static const n200 = Color(0xFF2E2E2E);
-  static const n300 = Color(0xFF404040);
+  static const n300 = Color(0xFF525252);
   static const n400 = Color(0xFF878787);
   static const n500 = Color(0xFF9C9C9C);
   static const n700 = Color(0xFFC9C9C9);
@@ -190,8 +197,8 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Fondo del chip neutro. Su texto es [text], no [textMuted]: el gris
   /// atenuado sobre este fondo da 4.35:1 y se queda a un pelo de AA.
   ///
-  /// En oscuro apunta a `n-200` y no a `n-100` como la web, porque allá `n-100`
-  /// coincide con el fondo de tarjeta y el chip neutro desaparece.
+  /// En oscuro apunta a `n-200`, un escalón más que [surfaceMuted], para que el
+  /// chip se distinga también dentro de una zona agrupada.
   final Color neutralSoft;
 
   // ── Categóricos de la gráfica de distribución del gasto ──────────────────

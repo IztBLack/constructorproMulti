@@ -54,7 +54,7 @@ export function EditorSueldo({ valor, onCambiar, deshabilitado, titulo }: Props)
             className={`min-h-9 rounded-lg border px-3 text-sm ${FOCO} ${APAGADO} ${
               valor.periodo === p
                 ? 'border-neutral-900 bg-neutral-900 text-white'
-                : 'border-neutral-300 dark:border-neutral-700'
+                : 'border-neutral-300'
             }`}
           >
             {PERIODO_PAGO_LABEL[p]}
@@ -75,7 +75,7 @@ export function EditorSueldo({ valor, onCambiar, deshabilitado, titulo }: Props)
             onChange={(e) =>
               onCambiar({ ...valor, monto: Math.abs(Number(e.target.value) || 0) })
             }
-            className={`mt-1 w-36 rounded-lg border border-neutral-300 px-3 py-2 text-right tabular-nums dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+            className={`mt-1 w-36 rounded-lg border border-neutral-300 px-3 py-2 text-right tabular-nums ${FOCO}`}
             aria-label={SUELDO_PERIODO_LABEL[valor.periodo]}
           />
         </label>
@@ -87,7 +87,7 @@ export function EditorSueldo({ valor, onCambiar, deshabilitado, titulo }: Props)
             onChange={(e) =>
               onCambiar({ ...valor, diasSemana: Number(e.target.value) })
             }
-            className={`mt-1 min-h-11 rounded-lg border border-neutral-300 px-2 dark:border-neutral-700 dark:bg-neutral-900 ${FOCO}`}
+            className={`mt-1 min-h-11 rounded-lg border border-neutral-300 px-2 ${FOCO}`}
             aria-label="Días trabajados por semana"
           >
             {DIAS_SEMANA_OPCIONES.map((d) => (

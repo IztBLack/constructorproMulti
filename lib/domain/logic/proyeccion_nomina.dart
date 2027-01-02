@@ -1,3 +1,4 @@
+import 'dinero.dart';
 import 'models_proyeccion.dart';
 import '../models/models.dart';
 import 'nomina_calculator.dart';
@@ -257,8 +258,13 @@ class ProyeccionCalculator {
         }
       }
 
-      final baseCapturada = esDia ? fraccionReal * salarioDia : 0.0;
-      final baseProyectada = esDia ? diasProyectados * salarioDia : 0.0;
+      // Lo proyectado es lo que falta para la raya: así las dos partes suman
+      // justo lo que pagaría la nómina, sin centavos de más.
+      final baseCapturada = esDia ? aCentavos(fraccionReal * salarioDia) : 0.0;
+      final baseProyectada = esDia
+          ? aCentavos(aCentavos((fraccionReal + diasProyectados) * salarioDia) -
+              baseCapturada)
+          : 0.0;
       final destajo = esDia ? 0.0 : (item?.totalPagar ?? 0.0);
       final ajuste = ajustePorColab[c.id] ?? 0.0;
 

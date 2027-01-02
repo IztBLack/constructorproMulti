@@ -7,6 +7,7 @@ import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { createClient } from '@/lib/supabase/server';
 import { construirSubcontratoHtml } from '@/lib/subcontratos/documento-subcontrato-html';
 import { folioCorto } from '@/lib/pdf/documento-base';
+import { conOpcionesDeUrl } from '@/lib/pdf/opciones';
 import { renderHtmlToPdf, pdfResponse } from '@/lib/pdf/render-html-to-pdf';
 
 export const dynamic = 'force-dynamic';
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const html = construirSubcontratoHtml({ contrato, obra, nombreEmpresa: nombreEmpresa ?? 'ConstructorPro', pdf });
 
   try {
-    const bytes = await renderHtmlToPdf(html);
+    const bytes = await renderHtmlToPdf(conOpcionesDeUrl(html, request.nextUrl.searchParams));
     const inline = request.nextUrl.searchParams.get('disp') === 'inline';
     return pdfResponse(bytes, `contrato_${folioCorto(contrato.id)}.pdf`, inline);
   } catch (e) {

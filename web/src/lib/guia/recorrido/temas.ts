@@ -1005,7 +1005,7 @@ export const TEMAS: readonly Tema[] = [
         objetivo: { ancla: 'proyeccion-rellenar' },
         titulo: 'Llenar los días',
         texto:
-          'Con Completa L–S, Según sus días, Sin sábado o Con domingo llenas la semana de todos de un jalón. Limpiar los quita.',
+          'Aquí llenas la semana de todos de un jalón: completa, según los días de cada quien, sin sábado o con domingo. Limpiar los quita.',
         accion: 'leer',
       },
       {
@@ -1021,7 +1021,7 @@ export const TEMAS: readonly Tema[] = [
         ruta: '/admin/proyeccion',
         objetivo: { ancla: 'proyeccion-pdf' },
         titulo: 'Compártela',
-        texto: 'PDF de la proyección la descarga para mandarla a tu socio o a tu contadora.',
+        texto: 'PDF te enseña la hoja y de ahí la imprimes o la descargas para mandarla a tu socio o a tu contadora.',
         accion: 'leer',
       },
     ],

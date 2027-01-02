@@ -109,7 +109,9 @@ void main() {
       );
 
   Future<Map<String, double>> fracciones(WidgetTester t) async {
-    final filas = await t.runAsync(() => db.select(db.asistencias).get());
+    final filas = await t.runAsync(() => (db.select(db.asistencias)
+          ..where((a) => a.deletedAt.isNull()))
+        .get());
     return {for (final a in filas!) a.colaboradorId: a.fraccion};
   }
 
@@ -127,6 +129,23 @@ void main() {
     expect(find.bySemanticsLabel('Falta'), findsNWidgets(2));
     expect(find.bySemanticsLabel('Tres cuartos'), findsNWidgets(2));
     expect(find.bySemanticsLabel('Pase de lista de Ana'), findsOneWidget);
+  });
+
+  prueba('quien no tiene cuadrilla va bajo su propio título', (t) async {
+    final carla = await t.runAsync(() => ColaboradorRepository(db)
+        .crearPorNombre(nombre: 'Carla', obraId: 'obra-1', empresaId: 'emp-1'));
+    await t.pumpWidget(montar());
+    await t.pumpAndSettle();
+
+    final titulo = find.text('Sin cuadrilla');
+    expect(titulo, findsOneWidget);
+    expect(t.getTopLeft(titulo).dy, greaterThan(t.getTopLeft(find.text('Beto')).dy));
+    expect(t.getTopLeft(titulo).dy, lessThan(t.getTopLeft(find.text('Carla')).dy));
+
+    await t.ensureVisible(find.text('Todos completo').last);
+    await t.tap(find.text('Todos completo').last);
+    await t.pumpAndSettle();
+    expect(await fracciones(t), {ana: 0.5, carla: 1.0});
   });
 
   prueba('"marcar a todos completo" avisa a quién sobrescribió y se deshace',
@@ -151,8 +170,31 @@ void main() {
     await t.tap(find.text('Deshacer'));
     await t.pumpAndSettle();
 
-    // Cada quien como estaba: Ana con su ½ y Beto en "Falta".
+    // Cada quien como estaba: Ana con su ½ y Beto sin marcar (no en falta).
+    expect(await fracciones(t), {ana: 0.5});
+    expect(find.text('2 trabajador(es) · 1 sin marcar'), findsOneWidget);
+  });
+
+  prueba('sin marcar no se ve como falta, y la falta sí se guarda', (t) async {
+    await t.pumpWidget(montar());
+    await t.pumpAndSettle();
+
+    Set<double> prendidos(int fila) => t
+        .widget<SegmentedButton<double>>(
+            find.byType(SegmentedButton<double>).at(fila))
+        .selected;
+    expect(prendidos(0), {0.5});
+    expect(prendidos(1), isEmpty);
+    expect(find.text('2 trabajador(es) · 1 sin marcar'), findsOneWidget);
+    expect(find.bySemanticsLabel('Pase de lista de Beto, sin marcar'),
+        findsOneWidget);
+
+    await t.tap(find.bySemanticsLabel('Falta').last);
+    await t.pumpAndSettle();
+
+    expect(prendidos(1), {0.0});
     expect(await fracciones(t), {ana: 0.5, beto: 0.0});
+    expect(find.text('2 trabajador(es) · todos marcados'), findsOneWidget);
   });
 
   group('"Cambiar de cuadrilla" solo a quien el servidor deja escribir', () {

@@ -52,6 +52,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     db = AppDatabase.forTesting(NativeDatabase.memory());
+    // Abierta con el reloj de verdad: con el simulado, a partir de la segunda
+    // prueba del archivo la base no termina de abrir y nada se guarda.
+    await t.runAsync(() => db.customSelect('select 1').get());
     c = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       sharedPreferencesProvider.overrideWithValue(prefs),
@@ -162,11 +165,39 @@ void main() {
     });
   }
 
+  testWidgets('avisa lo que no se ha guardado y lo guarda desde la pantalla',
+      (t) async {
+    await abrir(t);
+    expect(find.text('Sin guardar'), findsOneWidget);
+
+    await t.tap(find.text('Guardar'));
+    await t.pumpAndSettle();
+    expect(find.text('Guardar la proyección'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, 'Guardar').last);
+    for (var i = 0;
+        i < 50 && !c.read(sesionProyeccionProvider).tieneArchivo;
+        i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await t.pump(const Duration(milliseconds: 200));
+    }
+
+    await t.pumpAndSettle();
+    expect(c.read(sesionProyeccionProvider).tieneArchivo, isTrue);
+    expect(find.text('Sin guardar'), findsNothing);
+    // Sin nada pendiente, el botón descansa.
+    final boton = t.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Guardar').first);
+    expect(boton.onPressed, isNull);
+    await t.pump(const Duration(seconds: 5));
+    await cerrar(t);
+  });
+
   testWidgets('«Un día para todos» reemplaza al toque del encabezado',
       (t) async {
     await abrir(t);
-    await t.tap(find.text('Rellenos'));
+    await t.tap(find.text('Llenar días'));
     await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Un día para todos…'));
     await t.tap(find.text('Un día para todos…'));
     await t.pumpAndSettle();
     await t.tap(find.text('Marcar el domingo'));

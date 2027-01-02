@@ -317,35 +317,23 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
         onPressed: () => _moverSemana(-1),
       ),
       Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_rangoSemana(lunes),
-                style: Theme.of(context).textTheme.labelLarge),
-            // Avisa que ESTA semana tiene trabajo invertido, antes de que el
-            // usuario toque un chevrón que lo borraría.
-            if (tocado)
-              Padding(
-                padding: const EdgeInsets.only(left: 5),
-                child: Tooltip(
-                  message: 'Tienes cambios en esta semana',
-                  child: Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                        color: context.colores.chartPayroll,
-                        shape: BoxShape.circle),
-                  ),
-                ),
-              ),
-          ],
-        ),
+        child: Text(_rangoSemana(lunes),
+            style: Theme.of(context).textTheme.labelLarge),
       ),
       IconButton(
         icon: const Icon(Icons.chevron_right),
         tooltip: 'Semana siguiente',
         onPressed: () => _moverSemana(1),
       ),
+      // Avisa que hay trabajo sin guardar ANTES de tocar un chevrón que lo
+      // borraría. En palabras: un punto de color no lo entendía nadie.
+      if (tocado && !sesion.soloLectura)
+        const Center(
+          child: Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: AppBadge('Sin guardar', tone: BadgeTone.warning),
+          ),
+        ),
     ];
 
     return AppBar(
@@ -354,9 +342,11 @@ class _ProyeccionScreenState extends ConsumerState<ProyeccionScreen> {
               preferredSize: const Size.fromHeight(48),
               child: SizedBox(
                 height: 48,
-                child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: semana),
+                // Con letra grande encoge en vez de desbordarse.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: semana),
+                ),
               ),
             )
           : null,
@@ -881,7 +871,9 @@ class _CintaTotalesState extends State<_CintaTotales> {
       color: c.surface,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: _Columna(
-          child: Row(
+          child: Column(
+        children: [
+          Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
@@ -901,8 +893,6 @@ class _CintaTotalesState extends State<_CintaTotales> {
               original: widget.redondeada.total.redondeado
                   ? widget.redondeada.total.exacto
                   : null,
-              detalle: '${Fmt.money(resultado.totalCapturado)} en firme + '
-                  '${Fmt.money(resultado.totalProyectado)} estimado',
             ),
           ),
           Expanded(
@@ -924,7 +914,65 @@ class _CintaTotalesState extends State<_CintaTotales> {
               ),
             ),
         ],
+      ),
+          const SizedBox(height: 10),
+          _FirmeYEstimado(resultado: resultado),
+        ],
       )),
+    );
+  }
+}
+
+/// Qué parte del total ya está en el pase de lista y cuál es estimación.
+///
+/// Con los mismos colores que los días: verde lo capturado, azul lo estimado.
+class _FirmeYEstimado extends StatelessWidget {
+  const _FirmeYEstimado({required this.resultado});
+  final ProyeccionResultado resultado;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colores;
+    final t = Theme.of(context).textTheme;
+    final firme = resultado.totalCapturado;
+    final estimado = resultado.totalProyectado;
+    // Los descuentos pueden dejar una parte en negativo: la barra solo reparte
+    // lo positivo, y las cifras dicen lo exacto.
+    final f = firme > 0 ? firme : 0.0;
+    final e = estimado > 0 ? estimado : 0.0;
+    final parte = f + e == 0 ? 0.0 : f / (f + e);
+    Widget cifra(double monto, String que, Color color) => Text(
+          '${Fmt.money(monto)} $que',
+          style: t.bodySmall?.copyWith(
+            color: color,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: parte,
+              minHeight: 8,
+              color: c.success,
+              backgroundColor: f + e == 0 ? c.borderStrong : c.info,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          children: [
+            cifra(firme, 'ya capturado', c.success),
+            cifra(estimado, 'estimado', c.info),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -1209,7 +1257,7 @@ class _EncabezadoDias extends ConsumerWidget {
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
                             color: d == hoy
-                                ? c.chartPayroll
+                                ? c.info
                                 : (d == 6 ? c.textMuted : c.textStrong))),
                     Text(
                         '${DateTime.fromMillisecondsSinceEpoch(fechaDelDia(lunes, d)).day}',
@@ -1426,7 +1474,7 @@ class _CeldaNombre extends ConsumerWidget {
               ),
               // La pista de que el renglón se abre. Sin ella, el nombre se lee
               // como una etiqueta y nadie descubre la ficha.
-              Icon(Icons.chevron_right, size: 16, color: c.textFaint),
+              Icon(Icons.chevron_right, size: 16, color: c.textMuted),
             ],
           ),
         ),
@@ -1567,17 +1615,17 @@ class _Celda extends ConsumerWidget {
       borde = null;
     } else if (celda.origen == OrigenCelda.proyectada) {
       fondo = Colors.transparent;
-      tinta = c.chartPayroll;
+      tinta = c.info;
       icono = Icons.check;
-      borde = Border.all(color: c.chartPayroll);
+      borde = Border.all(color: c.info);
     } else {
       // Un «+» fantasma, no un punto: el punto se leía como «deshabilitado» y
       // nadie descubría que la tabla se edita. Vacío y «toca aquí» tienen que
       // verse distinto.
       fondo = Colors.transparent;
-      tinta = c.textFaint;
+      tinta = c.textMuted;
       icono = Icons.add;
-      borde = Border.all(color: c.border);
+      borde = Border.all(color: c.borderStrong);
     }
 
     final bloqueada = celda.bloqueada;
@@ -1748,7 +1796,7 @@ class _MenuRenglon extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return PopupMenuButton<String>(
-      icon: Icon(Icons.more_vert, size: 18, color: context.colores.textFaint),
+      icon: Icon(Icons.more_vert, size: 18, color: context.colores.textMuted),
       tooltip: 'Opciones de ${renglon.colaborador.nombre}',
       onSelected: (v) async {
         final notifier = ref.read(proyeccionEstadoProvider.notifier);
@@ -1894,7 +1942,7 @@ class _LineaCuadrillaMonto extends ConsumerWidget {
             width: anchos.menu,
             child: IconButton(
               iconSize: 17,
-              icon: Icon(Icons.close, color: c.textFaint),
+              icon: Icon(Icons.close, color: c.textMuted),
               tooltip: 'Quitar el ajuste',
               onPressed: () {
                 final notifier = ref.read(proyeccionEstadoProvider.notifier);
@@ -2026,6 +2074,30 @@ class _UnaLinea extends StatelessWidget {
       fit: BoxFit.scaleDown, child: Text(texto, maxLines: 1));
 }
 
+/// Acción secundaria de la barra: ícono arriba y texto abajo, para que quepan
+/// tres junto a «Guardar» en un teléfono angosto.
+class _BotonBarra extends StatelessWidget {
+  const _BotonBarra(this.icono, this.texto, {required this.onPressed});
+  final IconData icono;
+  final String texto;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+        style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6)),
+        onPressed: onPressed,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icono, size: 20),
+            const SizedBox(height: 2),
+            _UnaLinea(texto),
+          ],
+        ),
+      );
+}
+
 class _BarraAcciones extends ConsumerWidget {
   const _BarraAcciones({required this.vista});
   final ProyeccionVista vista;
@@ -2033,77 +2105,140 @@ class _BarraAcciones extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colores;
+    // Los dos se observan: el escenario cambia al mover algo y la sesión al
+    // guardar, y de ahí sale si queda algo pendiente.
+    ref.watch(proyeccionEstadoProvider);
+    final sesion = ref.watch(sesionProyeccionProvider);
+    final pendiente = !sesion.tieneArchivo ||
+        ref.read(proyeccionEstadoProvider.notifier).tocado;
+    final puedeGuardar = ref.watch(puedeEditarSueldosProvider) &&
+        !sesion.soloLectura &&
+        pendiente &&
+        vista.resultado.renglones.isNotEmpty;
     return SafeArea(
       child: Container(
         decoration: BoxDecoration(
           color: c.surface,
           border: Border(top: BorderSide(color: c.border)),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextButton.icon(
-                icon: const Icon(Icons.person_add_alt, size: 18),
-                label: const _UnaLinea('Agregar'),
-                // Ya no se apaga cuando no quedan candidatos: aunque el equipo
-                // entero esté adentro, siempre se pueden crear plazas nuevas.
-                onPressed: vista.soloLectura
-                    ? null
-                    : () => mostrarAgregarMasivo(context),
-              ),
-            ),
-            Expanded(
-              child: PopupMenuButton<RellenoSemana>(
-                tooltip: 'Rellenos rápidos',
-                enabled: !vista.soloLectura,
-                onSelected: (r) => _rellenar(ref, r),
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                      value: RellenoSemana.lunesASabado,
-                      child: Text('Completa lunes a sábado')),
-                  const PopupMenuItem(
-                      value: RellenoSemana.segunSuContrato,
-                      child: Text('Según los días de cada quien')),
-                  const PopupMenuItem(
-                      value: RellenoSemana.sinSabado, child: Text('Sin sábado')),
-                  const PopupMenuItem(
-                      value: RellenoSemana.conDomingo,
-                      child: Text('Con domingo')),
-                  const PopupMenuItem(
-                      value: RellenoSemana.limpiar,
-                      child: Text('Limpiar lo proyectado')),
-                  const PopupMenuDivider(),
-                  PopupMenuItem(
-                      onTap: () => _elegirDiaCompleto(context, ref, vista),
-                      child: const Text('Un día para todos…')),
-                ],
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.auto_fix_high, size: 18),
-                      SizedBox(width: 6),
-                      Flexible(child: _UnaLinea('Rellenos')),
-                    ],
-                  ),
+        padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+        // `heightFactor`: un `Center` a secas se estira a toda la pantalla y
+        // deja al cuerpo sin lugar.
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Row(
+            children: [
+              Expanded(
+                child: _BotonBarra(
+                  Icons.person_add_alt,
+                  'Agregar',
+                  // No se apaga cuando no quedan candidatos: aunque el equipo
+                  // entero esté adentro, siempre se pueden crear plazas nuevas.
+                  onPressed: vista.soloLectura
+                      ? null
+                      : () => mostrarAgregarMasivo(context),
                 ),
               ),
-            ),
-            Expanded(
-              child: TextButton.icon(
-                icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                label: const _UnaLinea('PDF'),
-                onPressed: vista.resultado.renglones.isEmpty
-                    ? null
-                    : () => exportarProyeccionPdf(context, ref, vista),
+              Expanded(
+                child: _BotonBarra(
+                  Icons.event_available_outlined,
+                  'Llenar días',
+                  onPressed: vista.soloLectura
+                      ? null
+                      : () => _elegirRelleno(context, ref),
+                ),
               ),
+              Expanded(
+                child: _BotonBarra(
+                  Icons.picture_as_pdf_outlined,
+                  'PDF',
+                  onPressed: vista.resultado.renglones.isEmpty
+                      ? null
+                      : () => exportarProyeccionPdf(context, ref, vista),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8)),
+                  onPressed: puedeGuardar ? () => _guardar(context, ref) : null,
+                  child: const _UnaLinea('Guardar'),
+                ),
+              ),
+            ],
             ),
-          ],
+          ),
         ),
       ),
     );
+  }
+
+  Future<void> _guardar(BuildContext context, WidgetRef ref) async {
+    final nombre = await guardarProyeccionEnPantalla(context, ref);
+    if (nombre != null && context.mounted) {
+      showAppSnack(context, 'Guardada: $nombre.');
+    }
+  }
+
+  /// Los rellenos, cada uno con lo que hace. Como menú de una palabra había que
+  /// probarlos para saber qué movían.
+  Future<void> _elegirRelleno(BuildContext context, WidgetRef ref) async {
+    final accion = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        Widget fila(String titulo, String detalle, VoidCallback alElegir) =>
+            FilaLista(
+              titulo: titulo,
+              subtitulo: detalle,
+              onTap: () => Navigator.pop(ctx, alElegir),
+            );
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+              16, 0, 16, 16 + MediaQuery.paddingOf(ctx).bottom),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                header: true,
+                child: Text('Llenar días',
+                    style: Theme.of(ctx)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+              Text('Lo que ya está en el pase de lista no se mueve.',
+                  style: Theme.of(ctx)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: ctx.colores.textMuted)),
+              const SizedBox(height: 12),
+              GrupoLista(children: [
+                fila('Semana completa', 'Lunes a sábado para todos',
+                    () => _rellenar(ref, RellenoSemana.lunesASabado)),
+                fila('Según sus días', 'Los que trabaja cada quien por semana',
+                    () => _rellenar(ref, RellenoSemana.segunSuContrato)),
+                fila('Sin sábado', 'Les quita el sábado a todos',
+                    () => _rellenar(ref, RellenoSemana.sinSabado)),
+                fila('Con domingo', 'Les agrega el domingo a todos',
+                    () => _rellenar(ref, RellenoSemana.conDomingo)),
+                fila('Un día para todos…', 'Marca o quita el día que elijas',
+                    () => _elegirDiaCompleto(context, ref, vista)),
+                fila('Limpiar', 'Quita los días estimados',
+                    () => _rellenar(ref, RellenoSemana.limpiar)),
+              ]),
+            ],
+          ),
+        );
+      },
+    );
+    if (accion != null && context.mounted) accion();
   }
 
   void _rellenar(WidgetRef ref, RellenoSemana relleno) {

@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui';
 import type { Colaborador } from '@/lib/data/types';
 import {
   OPCIONES,
+  SIN_MARCAR,
   cellKey,
   etiquetaFraccion,
   llevaPaseDeLista,
@@ -57,7 +58,7 @@ export default function CuadriculaAsistencia({
     return dias.reduce((acc, d) => acc + (fracciones[cellKey(colaboradorId, d.ms)] ?? 0), 0);
   }
 
-  const valorMenu = menu ? (fracciones[cellKey(menu.colaboradorId, menu.ms)] ?? 0) : 0;
+  const valorMenu = menu ? fracciones[cellKey(menu.colaboradorId, menu.ms)] : undefined;
 
   return (
     <>
@@ -90,11 +91,11 @@ export default function CuadriculaAsistencia({
                   </td>
                   {dias.map((d) => {
                     const key = cellKey(c.id, d.ms);
-                    const f = fracciones[key] ?? 0;
-                    const tiene = f > 0;
+                    const f: number | undefined = fracciones[key];
+                    const tiene = (f ?? 0) > 0;
                     if (!editable) {
                       return (
-                        <td key={d.ms} className="px-3 py-3 text-center text-neutral-300">
+                        <td key={d.ms} className="px-3 py-3 text-center text-neutral-500">
                           —
                         </td>
                       );
@@ -114,10 +115,12 @@ export default function CuadriculaAsistencia({
                               ? 'border-red-300 bg-red-50 text-red-600'
                               : tiene
                                 ? 'border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-700'
-                                : 'border-neutral-200 text-neutral-300 hover:border-neutral-400 hover:text-neutral-500'
+                                : f === 0
+                                  ? 'border-neutral-400 bg-neutral-200 text-neutral-900 hover:border-neutral-900'
+                                  : 'border-neutral-200 text-neutral-500 hover:border-neutral-400 hover:text-neutral-700'
                           }`}
                         >
-                          {etiquetaFraccion(f)}
+                          {f === undefined ? SIN_MARCAR : etiquetaFraccion(f)}
                           {/* Punto de "falta enviar": la celda ya está capturada
                               en este dispositivo pero no confirmada en el servidor. */}
                           {pendientes.has(key) && !conError.has(key) && (

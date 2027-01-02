@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { construirCotizacionDocumentoHtml } from '@/lib/cotizacion/documento-html';
 import { folioCorto } from '@/lib/pdf/documento-base';
+import { conOpcionesDeUrl } from '@/lib/pdf/opciones';
 import { renderHtmlToPdf, pdfResponse } from '@/lib/pdf/render-html-to-pdf';
 
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ export async function GET(
   const html = construirCotizacionDocumentoHtml({ cotizacion, totales, nombreEmpresa, pdf });
 
   try {
-    const bytes = await renderHtmlToPdf(html);
+    const bytes = await renderHtmlToPdf(conOpcionesDeUrl(html, request.nextUrl.searchParams));
     const inline = request.nextUrl.searchParams.get('disp') === 'inline';
     return pdfResponse(bytes, `cotizacion_${folioCorto(cotizacion.id)}.pdf`, inline);
   } catch (e) {

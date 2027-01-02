@@ -15,6 +15,7 @@
 /// que es exactamente el caso «sin sueldo capturado» y cae al salario del
 /// puesto.
 
+import { salarioDiarioVigente } from './salario';
 import type { Colaborador, PeriodoPago } from './types';
 
 export interface SueldoEmbebido {
@@ -44,7 +45,12 @@ export function aplanarSueldo(fila: FilaConSueldo): Colaborador {
 
   return {
     ...(resto as Omit<Colaborador, keyof SueldoEmbebido>),
-    salario_personalizado: sueldo?.salario_personalizado ?? null,
+    salario_personalizado: salarioDiarioVigente(
+      sueldo?.salario_personalizado ?? null,
+      sueldo?.salario_periodo ?? null,
+      sueldo?.periodo_pago ?? 'MENSUAL',
+      sueldo?.dias_semana ?? 6,
+    ),
     periodo_pago: sueldo?.periodo_pago ?? 'MENSUAL',
     salario_periodo: sueldo?.salario_periodo ?? null,
     dias_semana: sueldo?.dias_semana ?? 6,

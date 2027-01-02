@@ -12,6 +12,7 @@ import {
 } from '@/lib/data/proyeccion-nomina';
 import { vistaRedondeada } from '@/lib/data/redondeo';
 import { colaborador, puesto } from '@/lib/data/_fixtures';
+import { aplicarOpciones } from '@/lib/pdf/opciones';
 import { medianocheMx } from '@/lib/data/tz';
 
 /// Lo que el PAPEL tiene que decir.
@@ -85,6 +86,26 @@ describe('las plazas llegan al papel', () => {
     expect(resultado.renglones).toHaveLength(2);
     // Juan 6 × 583.33 = 3,499.98 más la plaza 6 × 600 = 3,600.
     expect(resultado.total).toBeCloseTo(7099.98, 2);
+  });
+});
+
+describe('no se confunde con la nómina', () => {
+  test('el aviso y la marca van siempre, y las opciones no los quitan', () => {
+    const html = aplicarOpciones(documento(REDONDEO_APAGADO, false).html, {
+      compacto: false,
+      mayusculas: false,
+      firmas: true,
+      marca: '',
+    });
+    expect(html).toContain('No es la nómina pagada ni un comprobante');
+    expect(html).toContain('>PROYECCIÓN</div>');
+  });
+
+  test('los días estimados no se ven como los capturados', () => {
+    const { html } = documento(REDONDEO_APAGADO, false);
+    const tabla = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
+    expect(tabla.match(/class="dia supuesto"/g)).toHaveLength(6);
+    expect(tabla).not.toContain('class="dia hecho"');
   });
 });
 

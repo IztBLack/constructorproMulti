@@ -16,3 +16,5 @@ export type { ModalSize } from './Modal';
 export { BackLink } from './BackLink';
 export { ToastProvider, useToast } from './Toast';
 export type { ToastTone } from './Toast';
+export { Menu } from './Menu';
+export type { OpcionMenu } from './Menu';

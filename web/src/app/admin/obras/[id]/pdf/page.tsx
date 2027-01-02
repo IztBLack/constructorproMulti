@@ -7,9 +7,8 @@ import { getEmpresaConfig } from '@/lib/data/empresa-config';
 import { listExtrasAprobadosObra } from '@/lib/data/cambios';
 import { getIvaEstadoCuenta } from '@/lib/data/iva-obra';
 import { construirCajaDocumentoHtml } from '@/lib/obra/documento-caja-html';
-import { DocumentShell } from '@/components/pdf/document-shell';
-import { DocumentActions } from '@/components/pdf/document-actions';
-import { PreviewFrame } from '@/components/pdf/preview-frame';
+import { LinkButton } from '@/components/ui';
+import { VistaDocumento } from '@/components/pdf/vista-documento';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,15 +58,15 @@ export default async function CajaPdfPage({ params }: Props) {
   });
 
   return (
-    <DocumentShell>
-      <DocumentActions
-        volverHref={`/admin/obras/${obra.id}`}
-        descargarHref={`/admin/obras/${obra.id}/pdf/descargar`}
-        // Documento del CLIENTE (solo pagos), para enviarlo a clientes no
-        // registrados. Distinto del PDF de caja interno de arriba (con salidas).
-        estadoCuentaClienteHref={`/admin/obras/${obra.id}/estado-cuenta-cliente/descargar`}
-      />
-      <PreviewFrame html={html} />
-    </DocumentShell>
+    <VistaDocumento
+      html={html}
+      volverHref={`/admin/obras/${obra.id}`}
+      descargarHref={`/admin/obras/${obra.id}/pdf/descargar`}
+      extra={
+        <LinkButton href={`/admin/obras/${obra.id}/estado-cuenta-cliente`} variant="secondary" size="sm">
+          Ver el estado de cuenta del cliente
+        </LinkButton>
+      }
+    />
   );
 }

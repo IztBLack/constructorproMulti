@@ -9,6 +9,8 @@
  * CSS `--accent`, para no repetirlo por todo el CSS.
  */
 
+import { bloqueMarca, estilosOpciones } from './opciones';
+
 /** Escapa texto de usuario para meterlo seguro en el HTML. */
 export function esc(v: string | null | undefined): string {
   return String(v ?? '')
@@ -162,17 +164,10 @@ export function envolverDocumento(p: {
   pdf: OpcionesDocumento;
   cuerpo: string;
   estilos?: string;
+  /** Marca que manda sobre la configurada y que la vista previa no puede quitar. */
+  marcaFija?: string;
 }): string {
   const { pdf } = p;
-
-  const opcionesCss = [
-    pdf.modoCompacto ? '@page { margin: 10mm 12mm; }' : '',
-    pdf.mayusculas ? '.doc { text-transform: uppercase; }' : '',
-  ].join('\n');
-
-  const marcaAgua = pdf.watermark
-    ? `<div class="marca-agua" aria-hidden="true">${esc(pdf.watermark)}</div>`
-    : '';
 
   const firmas =
     pdf.firmaIzquierda || pdf.firmaDerecha
@@ -192,12 +187,12 @@ export function envolverDocumento(p: {
   :root { --accent: ${pdf.colorHex}; }
 ${BASE_CSS}
 ${EXTRAS_CSS}
-${opcionesCss}
 ${p.estilos ?? ''}
 </style>
+${estilosOpciones({ compacto: !!pdf.modoCompacto, mayusculas: !!pdf.mayusculas, firmas: true })}
 </head>
 <body>
-  ${marcaAgua}
+  ${bloqueMarca(p.marcaFija ?? pdf.watermark ?? '', p.marcaFija !== undefined)}
   <div class="doc">
 ${p.cuerpo}
 ${firmas}

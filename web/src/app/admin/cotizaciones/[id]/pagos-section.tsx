@@ -20,6 +20,7 @@ import {
   Tr,
 } from '@/components/ui';
 import { formatCurrency, formatDate } from '@/lib/data/format';
+import { selectorMetodo } from '@/lib/data/metodo-pago';
 import { msAFechaInput } from '@/lib/data/tz';
 import type { Pago } from '@/lib/data/pagos';
 import type { EstadoFiscal } from '@/lib/fiscal/tipos';
@@ -45,6 +46,7 @@ type PagoFormProps = PagoFormMode & {
 function PagoForm({ cotizacionId, mode, pago, onDone, onCancel }: PagoFormProps) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
+  const metodo = selectorMetodo(pago?.metodo, METODOS_PAGO);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fechaDefault] = useState(() => toDateInputValue(pago?.fecha ?? Date.now()));
@@ -94,10 +96,10 @@ function PagoForm({ cotizacionId, mode, pago, onDone, onCancel }: PagoFormProps)
       <Field label="Método de pago *">
         <select
           name="metodo"
-          defaultValue={pago?.metodo ?? 'EFECTIVO'}
+          defaultValue={metodo.inicial}
           className="w-full cursor-pointer rounded-lg border border-neutral-300 px-3 py-2 text-sm text-neutral-900 outline-none transition focus:border-neutral-900"
         >
-          {METODOS_PAGO.map((m) => (
+          {metodo.opciones.map((m) => (
             <option key={m} value={m}>
               {m.charAt(0) + m.slice(1).toLowerCase()}
             </option>

@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import '../../domain/logic/dinero.dart';
 import '../pdf_preview_screen.dart';
 import '../../core/storage/app_paths.dart';
 import 'package:pdfx/pdfx.dart';
@@ -31,7 +32,7 @@ import '../common/empty_state_view.dart';
 import '../common/money_text.dart';
 import '../common/texto_final_card.dart';
 import '../common/error_state_view.dart';
-import '../pdf_pre_dialog.dart';
+import '../pdf_opciones.dart';
 import '../../domain/numeros.dart';
 import '../common/hoja_formulario.dart';
 import '../common/app_snackbar.dart';
@@ -273,24 +274,30 @@ class _State extends ConsumerState<CotizacionDetailScreen>
       descuentoPorcentaje: widget.cotizacion.descuento,
       totalPagado: totalPagado,
     );
-    final base = await ref.read(pdfConfigEfectivaProvider.future);
-    if (!mounted) return;
-    final config = await showPdfPreDialog(context, base);
-    if (config == null) return;
-    final bytes = await PdfService.presupuesto(
-      textosEmpresa: ref.read(textosPdfProvider),
-      cot: widget.cotizacion,
-      secciones: secciones,
-      partidas: partidas,
-      totales: totales,
-      iva: _ivaEnabled,
-      aportadoPorPartida: aportadoPorPartida,
-      config: config,
+    final textos = ref.read(textosPdfProvider);
+    final cot = widget.cotizacion;
+    final iva = _ivaEnabled;
+    await abrirVistaPdf(
+      context,
+      ref,
+      titulo: 'Cotización',
+      subtitulo: tituloCotizacion(
+          nombreProyecto: cot.nombreProyecto,
+          ubicacion: cot.ubicacion,
+          cliente: cot.cliente),
+      filename: 'presupuesto.pdf',
+      opciones: OpcionPdf.values.toSet(),
+      generar: (config) => PdfService.presupuesto(
+        textosEmpresa: textos,
+        cot: cot,
+        secciones: secciones,
+        partidas: partidas,
+        totales: totales,
+        iva: iva,
+        aportadoPorPartida: aportadoPorPartida,
+        config: config,
+      ),
     );
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => PdfPreviewScreen(
-            bytes: bytes, titulo: 'Presupuesto', filename: 'presupuesto.pdf')));
   }
 
   // ============ PRESUPUESTO ============
@@ -342,7 +349,7 @@ class _State extends ConsumerState<CotizacionDetailScreen>
                           ...secciones.map((s) {
                           final pts = partidas.where((p) => p.seccionId == s.id).toList();
                           final subtotal =
-                              pts.fold<double>(0, (a, p) => a + p.cantidad * p.precioUnitario);
+                              pts.fold<double>(0, (a, p) => a + importePartida(p.cantidad, p.precioUnitario));
                           final aportadoSec = pts.fold<double>(
                               0, (a, p) => a + (aportadoPorPartida[p.id] ?? 0));
                           final pctSec = subtotal > 0 ? aportadoSec / subtotal * 100 : 0;
@@ -354,7 +361,7 @@ class _State extends ConsumerState<CotizacionDetailScreen>
                             childrenPadding: const EdgeInsets.only(bottom: 8),
                             children: [
                               ...pts.map((p) {
-                                final total = p.cantidad * p.precioUnitario;
+                                final total = importePartida(p.cantidad, p.precioUnitario);
                                 final aportado = aportadoPorPartida[p.id] ?? 0;
                                 final pct = total > 0 ? aportado / total * 100 : 0;
                                 return ListTile(

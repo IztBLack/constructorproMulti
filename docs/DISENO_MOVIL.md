@@ -52,6 +52,7 @@ Usa estos antes de armar algo a mano. Si falta uno, se crea aquí, no dentro de 
 |---|---|
 | `GrupoLista` | Un grupo con título ("Tu empresa") y una tarjeta con filas separadas por divisores sangrados. La forma estándar de cualquier lista de opciones. |
 | `FilaLista` | Fila de 64 dp: `MosaicoIcono` + título + subtítulo + **valor a la derecha** (máx. 120 dp; se parte si es largo) + chevron. `peligro: true` la pinta en rojo. `etiquetaValor` dice el valor completo a TalkBack ("9 puestos"). Acepta `trailing` (un `Switch` o un `AppBadge`) y `debajo` (fichas). |
+| `FilaCifras` (`fila_cifras.dart`) | Dos o tres cifras de resumen repartidas a lo ancho (Entradas · Salidas · Saldo). Con letra grande bajan de renglón en vez de cortarse. |
 | `FilaSemana` (`fila_semana.dart`) | **La semana de una persona en el teléfono**: ícono, nombre, detalle, los siete días chicos y el total a la derecha; al tocarla salen los días en botones grandes. Debajo de 600 dp (`anchoMinimoTablaSemana`) reemplaza a la tabla; en tableta y web sigue la tabla. Los estados cambian de forma además de color (relleno, contorno, tachado). |
 | `MosaicoIcono` | Ícono de 20 dp en un cuadro de 36 dp con fondo suave del tono. Identifica la fila de un vistazo. |
 | `margenesDeLista(context, ancho)` | Márgenes de una pantalla de lista: 16 dp en teléfono; en tableta centra el contenido a 720 dp **sin achicar la zona de scroll**. Úsalo como `padding` del `ListView` dentro de un `LayoutBuilder`. |
@@ -64,6 +65,8 @@ Usa estos antes de armar algo a mano. Si falta uno, se crea aquí, no dentro de 
 | `SelectorFraccion` | Asistencia: `· ½ ¾ 1` con nombre accesible (mismo catálogo que la web). |
 | `showAppSnack` | Avisos; con "Deshacer" de **8 s** cuando la acción es reversible. |
 | `HojaFormulario` / `mostrarHojaFormulario` | **Todo formulario de captura** (2 o más campos): hoja desde abajo que se acomoda al teclado, título + contexto (la obra), campos y botón ancho que dice lo que hace («Guardar salida»). Bloquea el botón mientras guarda. `textoQuitar` pone el borrar al pie, en rojo. |
+| `abrirVistaPdf` (`lib/presentation/pdf_preview_screen.dart`) | **Todo PDF se abre aquí**: primero se ve la hoja y las opciones (compacto, mayúsculas, firmas, marca de agua) la cambian al momento. Nunca un diálogo de preguntas antes de enseñar el documento. |
+| `elegirDocumentoPdf` (`lib/presentation/pdf_opciones.dart`) | Menú «Crear un PDF» cuando una pantalla ofrece varios documentos; cada fila dice para quién es. |
 | `leerNumero` / `numeroParaEditar` (`lib/domain/numeros.dart`) | Leer montos tecleados («1,500», «$1,500.50») y mostrarlos para editar («3500», no «3500.0»). Nunca `double.tryParse` sobre lo que escribe el usuario. |
 
 ## 4. Anatomía de pantalla

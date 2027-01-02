@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Badge, Button, EmptyState, TableContainer, TBody, Td, Th, THead, Tr } from '@/components/ui';
 import { formatCurrency, formatDate } from '@/lib/data/format';
+import { claveMetodo } from '@/lib/data/metodo-pago';
 import { fechaInputAMs } from '@/lib/data/tz';
 import type { Movimiento } from '@/lib/data/types';
 import { eliminarMovimientoAction } from './actions';
@@ -49,7 +50,7 @@ export default function MovimientosTabla({
   const canales = useMemo(() => {
     const set = new Set<string>();
     for (const m of movimientos) {
-      const c = (m.metodo_pago ?? '').trim();
+      const c = claveMetodo(m.metodo_pago);
       if (c) set.add(c);
     }
     return [...set].sort((a, b) => a.localeCompare(b, 'es'));
@@ -61,7 +62,7 @@ export default function MovimientosTabla({
     const hastaMs = hasta ? fechaInputAMs(hasta) : null;
     return movimientos.filter((m) => {
       if (tipo !== 'TODOS' && m.tipo !== tipo) return false;
-      if (canal && (m.metodo_pago ?? '').trim() !== canal) return false;
+      if (canal && claveMetodo(m.metodo_pago) !== canal) return false;
       if (desdeMs !== null && m.fecha < desdeMs) return false;
       if (hastaMs !== null && m.fecha > hastaMs) return false;
       if (q) {
